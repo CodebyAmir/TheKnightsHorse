@@ -1,0 +1,424 @@
+# Keyboard, mouse and gamepad, folded into one set of game actions (autoload "Controls").
+#
+# Game actions are InputMap actions named "kh_<action>" (kh_forward, kh_jump, ...),
+# built from Settings.values.bindings plus the fixed gamepad layout, so tests can drive
+# the game with Input.action_press("kh_forward").
+#
+# It updates itself at the start of every frame (process_priority -100): there is no
+# update() / end_frame() for anyone to call.
+extends Node
+
+const SettingsScript = preload("res://scripts/core/settings.gd")
+
+# Gamepad layout (fixed, as in the original): A jump, B whinny, X kick, Y eat,
+# LB buck, LT walk, RT gallop, Start pause.
+const PAD_BUTTON := {
+	"jump": JOY_BUTTON_A, "whinny": JOY_BUTTON_B, "kick": JOY_BUTTON_X, "interact": JOY_BUTTON_Y,
+	"buck": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START,
+}
+## The triggers are axes in Godot; they count as pressed past 0.45, like the original.
+const PAD_TRIGGER := {"walk": JOY_AXIS_TRIGGER_LEFT, "gallop": JOY_AXIS_TRIGGER_RIGHT}
+const PAD_LABEL := {
+	"jump": "A", "whinny": "B", "kick": "X", "interact": "Y", "buck": "LB", "walk": "LT", "gallop": "RT", "pause": "Start",
+	"forward": "L-stick", "back": "L-stick", "left": "L-stick", "right": "L-stick",
+}
+const MOUSE_CODES := {"MouseLeft": MOUSE_BUTTON_LEFT, "MouseMiddle": MOUSE_BUTTON_MIDDLE}
+const KEY_LABELS := {
+	"Space": "Space", "Shift": "Shift", "Ctrl": "Ctrl", "Alt": "Alt", "Meta": "Win",
+	"Up": "↑", "Down": "↓", "Left": "←", "Right": "→",
+	"Escape": "Esc", "Enter": "Enter", "Tab": "Tab", "Backspace": "Backspace",
+	"MouseLeft": "Left click", "MouseMiddle": "Middle click", "MouseRight": "Right click",
+	"QuoteLeft": "`", "Minus": "-", "Equal": "=", "Comma": ",", "Period": ".", "Slash": "/",
+	"Semicolon": ";", "Apostrophe": "'", "BracketLeft": "[", "BracketRight": "]", "BackSlash": "\\",
+	"CapsLock": "Caps", "PageUp": "PgUp", "PageDown": "PgDn", "Insert": "Ins", "Delete": "Del",
+}
+## Stick dead zone of the original.
+const STICK_DEAD := 0.18
+
+## "kb" or "pad": whichever the player touched last.
+var device := "kb"
+## True while the game (not a menu) should receive gameplay input.
+## When false, game actions read as idle (menus are open).
+var gameplay := false
+var move_x := 0.0  # -1 left .. 1 right
+var move_y := 0.0  # -1 back .. 1 forward
+## Camera look this frame (mouse drag with the right button, or right stick).
+var look_dx := 0.0
+var look_dy := 0.0
+## Mouse wheel zoom this frame (+ = zoom out).
+var zoom_delta := 0.0
+
+var _ids: Array[String] = []
+var _names := {}  # action id -> StringName "kh_<id>"
+var _pressed := {}  # went down this frame
+var _prev := {}  # held at the last look
+var _queued := {}  # press events seen since the last frame
+var _any := false
+var _any_queued := false
+var _acc_dx := 0.0
+var _acc_dy := 0.0
+var _acc_zoom := 0.0
+var _dragging := false
+var _capture = null  # Callable while waiting for a key to bind
+var _device_listeners: Array[Callable] = []
+var _menu_dir := ""
+var _menu_t := 0.0
+var _pad := -1
+var _pad_axes := [0.0, 0.0, 0.0, 0.0]
+
+
+func _init() -> void:
+	process_priority = -100
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	for a in SettingsScript.ACTIONS:
+		var id: String = a.id
+		_ids.append(id)
+		_names[id] = StringName("kh_" + id)
+		_pressed[id] = false
+		_prev[id] = false
+		_queued[id] = false
+
+
+func _ready() -> void:
+	_rebuild()
+	Settings.on_change(_rebuild)
+	# Menus accept W/A/S/D as well as the arrow keys, whatever the game bindings are.
+	for pair in [["ui_up", KEY_W], ["ui_down", KEY_S], ["ui_left", KEY_A], ["ui_right", KEY_D]]:
+		if InputMap.has_action(pair[0]):
+			var ev := InputEventKey.new()
+			ev.physical_keycode = pair[1]
+			if not InputMap.action_has_event(pair[0], ev):
+				InputMap.action_add_event(pair[0], ev)
+
+
+## Turns a binding code ("W", "Up", "MouseLeft") into the input event that matches it
+## (null if the code means nothing).
+func event_for(code: String) -> InputEvent:
+	if MOUSE_CODES.has(code):
+		var mb := InputEventMouseButton.new()
+		mb.button_index = MOUSE_CODES[code]
+		return mb
+	var key := OS.find_keycode_from_string(code)
+	if key == KEY_NONE:
+		return null
+	var ev := InputEventKey.new()
+	ev.physical_keycode = key
+	return ev
+
+
+## (Re)builds the kh_* actions from the player's bindings. Runs whenever settings change.
+func _rebuild() -> void:
+	var bindings: Dictionary = Settings.values.bindings
+	for id in _ids:
+		var action: StringName = _names[id]
+		if InputMap.has_action(action):
+			InputMap.action_erase_events(action)
+			# A key held during a rebind would otherwise stay "down" for ever.
+			if Input.is_action_pressed(action):
+				Input.action_release(action)
+		else:
+			InputMap.add_action(action, 0.45)
+		for code in bindings.get(id, []):
+			var ev := event_for(str(code))
+			if ev != null:
+				InputMap.action_add_event(action, ev)
+		if PAD_BUTTON.has(id):
+			var jb := InputEventJoypadButton.new()
+			jb.button_index = PAD_BUTTON[id]
+			InputMap.action_add_event(action, jb)
+		if PAD_TRIGGER.has(id):
+			var jm := InputEventJoypadMotion.new()
+			jm.axis = PAD_TRIGGER[id]
+			jm.axis_value = 1.0
+			InputMap.action_add_event(action, jm)
+		_prev[id] = false
+		_queued[id] = false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_dragging = false
+
+
+func _input(event: InputEvent) -> void:
+	if _capture != null:
+		_capture_event(event)
+		return
+	if event is InputEventMouseMotion:
+		if _dragging:
+			# Real screen pixels, like the browser's movementX/Y.
+			_acc_dx += event.screen_relative.x
+			_acc_dy += event.screen_relative.y
+		return
+	if event is InputEventKey:
+		if event.pressed and not event.echo:
+			_set_device("kb")
+			_any_queued = true
+	elif event is InputEventMouseButton:
+		if event.pressed:
+			_set_device("kb")
+		elif event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
+			_dragging = false
+	elif event is InputEventJoypadButton:
+		if event.pressed:
+			_set_device("pad")
+			_any_queued = true
+	if event.is_echo():
+		return
+	for id in _ids:
+		if event.is_action_pressed(_names[id]):
+			# A press that arrives while a menu is open belongs to the menu: it must not
+			# also make the horse jump on the frame the menu closes.
+			if gameplay or id == "pause":
+				_queued[id] = true
+			_prev[id] = true
+
+
+## Mouse presses that no menu took: the game view got them.
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton) or not event.pressed:
+		return
+	match event.button_index:
+		MOUSE_BUTTON_RIGHT:
+			_dragging = true
+		MOUSE_BUTTON_MIDDLE:
+			_dragging = true
+			_any_queued = true
+		MOUSE_BUTTON_LEFT:
+			_any_queued = true
+		MOUSE_BUTTON_WHEEL_DOWN:
+			_acc_zoom += 1.0
+		MOUSE_BUTTON_WHEEL_UP:
+			_acc_zoom -= 1.0
+
+
+func _capture_event(event: InputEvent) -> void:
+	var code = ""
+	if event is InputEventKey:
+		# Nothing else (menu navigation, pause) should also react to this key press.
+		get_viewport().set_input_as_handled()
+		if not event.pressed or event.echo:
+			return
+		var key: int = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		if key == KEY_ESCAPE:
+			code = null
+		else:
+			code = OS.get_keycode_string(key)
+			if code == "":
+				return
+	elif event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			code = "MouseLeft"
+		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+			code = "MouseMiddle"
+		else:
+			return  # the right button is for looking around, the wheel for zooming
+		get_viewport().set_input_as_handled()
+		if not event.pressed:
+			return
+	elif event is InputEventJoypadButton:
+		# A gamepad cannot type a key, but it can back out (B or Start).
+		get_viewport().set_input_as_handled()
+		if not event.pressed or (event.button_index != JOY_BUTTON_B and event.button_index != JOY_BUTTON_START):
+			return
+		code = null
+	elif event is InputEventJoypadMotion or event is InputEventAction:
+		get_viewport().set_input_as_handled()  # no wandering off through the menu meanwhile
+		return
+	else:
+		return
+	_finish_capture(code)
+
+
+func _set_device(d: String) -> void:
+	if device != d:
+		device = d
+		for l in _device_listeners.duplicate():
+			if l.is_valid():
+				l.call(d)
+			else:
+				_device_listeners.erase(l)
+
+
+## fn.call(device) whenever the player switches between keyboard and gamepad.
+func on_device_change(fn: Callable) -> void:
+	_device_listeners.append(fn)
+
+
+## Next key or mouse press becomes the answer: fn.call(code), or fn.call(null) if
+## cancelled with Esc.
+func capture_next(fn: Callable) -> void:
+	_capture = fn
+
+
+func cancel_capture() -> void:
+	_capture = null
+
+
+func _finish_capture(code) -> void:
+	var cb = _capture
+	_capture = null
+	for id in _ids:
+		_queued[id] = false
+		_prev[id] = Input.is_action_pressed(_names[id])
+	_any_queued = false
+	if cb != null and cb.is_valid():
+		cb.call(code)
+
+
+func _find_pad() -> int:
+	var pads := Input.get_connected_joypads()
+	for p in pads:
+		if Input.is_joy_known(p):
+			return p
+	return pads[0] if pads.size() > 0 else -1
+
+
+static func _dz(v: float) -> float:
+	return 0.0 if absf(v) < STICK_DEAD else (v - signf(v) * STICK_DEAD) / (1.0 - STICK_DEAD)
+
+
+func _process(dt: float) -> void:
+	_pad = _find_pad()
+	var pad := _pad
+	if pad >= 0:
+		_pad_axes[0] = _dz(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X))
+		_pad_axes[1] = _dz(Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+		_pad_axes[2] = _dz(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X))
+		_pad_axes[3] = _dz(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+		if absf(_pad_axes[0]) + absf(_pad_axes[1]) > 0.5:
+			_set_device("pad")
+	else:
+		_pad_axes[0] = 0.0
+		_pad_axes[1] = 0.0
+		_pad_axes[2] = 0.0
+		_pad_axes[3] = 0.0
+
+	# Which actions went down since the last frame.
+	_any = _any_queued
+	_any_queued = false
+	for id in _ids:
+		var now := Input.is_action_pressed(_names[id])
+		var hit: bool = _queued[id] or (now and not _prev[id])
+		_pressed[id] = hit
+		_prev[id] = now
+		_queued[id] = false
+		if hit:
+			_any = true
+			if device != "pad" and pad >= 0 and _pad_holds(pad, id):
+				_set_device("pad")  # triggers are axes: no button event announces them
+
+	# Look and zoom gathered since the last frame.
+	look_dx = _acc_dx
+	look_dy = _acc_dy
+	zoom_delta = _acc_zoom
+	_acc_dx = 0.0
+	_acc_dy = 0.0
+	_acc_zoom = 0.0
+
+	# Movement vector.
+	var mx := 0.0
+	var my := 0.0
+	if Input.is_action_pressed(_names["right"]): mx += 1.0
+	if Input.is_action_pressed(_names["left"]): mx -= 1.0
+	if Input.is_action_pressed(_names["forward"]): my += 1.0
+	if Input.is_action_pressed(_names["back"]): my -= 1.0
+	if pad >= 0:
+		mx += _pad_axes[0]
+		my -= _pad_axes[1]
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT): mx += 1.0
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT): mx -= 1.0
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP): my += 1.0
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN): my -= 1.0
+		# Right stick looks around.
+		look_dx += _pad_axes[2] * 900.0 * dt
+		look_dy += _pad_axes[3] * 600.0 * dt
+	move_x = clampf(mx, -1.0, 1.0) if gameplay else 0.0
+	move_y = clampf(my, -1.0, 1.0) if gameplay else 0.0
+
+	# Gamepad drives menus too. Godot's focus system makes the first step by itself;
+	# holding the stick or the d-pad then repeats at the original's pace.
+	if pad >= 0 and not gameplay and _capture == null:
+		_pad_menu(pad, dt)
+	else:
+		_menu_dir = ""
+
+
+func _pad_holds(pad: int, id: String) -> bool:
+	if PAD_BUTTON.has(id) and Input.is_joy_button_pressed(pad, PAD_BUTTON[id]):
+		return true
+	return PAD_TRIGGER.has(id) and Input.get_joy_axis(pad, PAD_TRIGGER[id]) > 0.45
+
+
+func _pad_menu(pad: int, dt: float) -> void:
+	var ax: float = _pad_axes[0]
+	var ay: float = _pad_axes[1]
+	var dir := ""
+	if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP) or ay < -0.6: dir = "ui_up"
+	elif Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN) or ay > 0.6: dir = "ui_down"
+	elif Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT) or ax < -0.6: dir = "ui_left"
+	elif Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT) or ax > 0.6: dir = "ui_right"
+	if dir == "":
+		_menu_dir = ""
+		return
+	if _menu_dir != dir:
+		_menu_dir = dir
+		_menu_t = 0.38
+		return
+	_menu_t -= dt
+	if _menu_t <= 0.0:
+		_menu_t = 0.11
+		for is_down in [true, false]:
+			var ev := InputEventAction.new()
+			ev.action = dir
+			ev.pressed = is_down
+			Input.parse_input_event(ev)
+
+
+## Held right now.
+func down(action: String) -> bool:
+	if not gameplay and action != "pause":
+		return false
+	return Input.is_action_pressed(_names[action])
+
+
+## Went down this frame.
+func pressed(action: String) -> bool:
+	if not gameplay and action != "pause":
+		return false
+	return _pressed[action]
+
+
+## Any key or button pressed this frame (for "press any key").
+func any_pressed() -> bool:
+	return _any
+
+
+## Text for an on-screen prompt, matching the device in the player's hands
+## ("W", "Space", "A").
+func label(action: String) -> String:
+	if device == "pad":
+		return PAD_LABEL.get(action, "?")
+	var codes: Array = Settings.values.bindings.get(action, [])
+	return key_label(str(codes[0])) if codes.size() > 0 else "unbound"
+
+
+## Name of the movement control on the current device ("W A S D", "L-stick").
+func move_label() -> String:
+	if device == "pad":
+		return "L-stick"
+	var b: Dictionary = Settings.values.bindings
+	var parts: Array[String] = []
+	for id in ["forward", "left", "back", "right"]:
+		var codes: Array = b.get(id, [])
+		parts.append(key_label(str(codes[0])) if codes.size() > 0 else "?")
+	return " ".join(parts)
+
+
+## Readable name of a binding code ("Up" -> "↑", "MouseLeft" -> "Left click").
+func key_label(code: String) -> String:
+	if KEY_LABELS.has(code):
+		return KEY_LABELS[code]
+	if code.begins_with("Kp "):
+		return "Num " + code.substr(3)
+	return code

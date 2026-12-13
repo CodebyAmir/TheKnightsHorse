@@ -1,0 +1,933 @@
+f0 op say intro
+f0 show knight|Sir Osric|Onward, Stormbreaker! Glory waits for no man!
+f0 state knight true 0.000000
+f1 op say_empty 
+f2 reveal 1
+f3 reveal 2
+f5 reveal 3
+f5 blip knight 122
+f6 reveal 4
+f8 reveal 5
+f9 reveal 6
+f9 blip knight 106
+f10 reveal 7
+f12 reveal 8
+f13 reveal 9
+f13 blip knight 92
+f15 reveal 10
+f16 reveal 11
+f18 reveal 12
+f18 blip knight 126
+f19 reveal 13
+f21 reveal 14
+f22 reveal 15
+f22 blip knight 129
+f23 reveal 16
+f25 reveal 17
+f26 reveal 18
+f26 blip knight 125
+f28 reveal 19
+f29 reveal 20
+f30 op say_one drink_h
+f31 reveal 21
+f32 reveal 22
+f33 reveal 23
+f33 blip knight 94
+f35 reveal 24
+f36 reveal 25
+f38 reveal 26
+f38 blip knight 140
+f39 reveal 27
+f41 reveal 28
+f42 reveal 29
+f42 blip knight 148
+f43 reveal 30
+f45 reveal 31
+f46 reveal 32
+f46 blip knight 148
+f48 reveal 33
+f49 reveal 34
+f50 state knight true 0.000000
+f51 reveal 35
+f51 blip knight 137
+f52 reveal 36
+f53 reveal 37
+f55 reveal 38
+f56 reveal 39
+f56 blip knight 149
+f58 reveal 40
+f59 reveal 41
+f60 reveal 42
+f60 blip knight 151
+f62 reveal 43
+f63 reveal 44
+f65 reveal 45
+f100 op skip 
+f100 hide
+f100 state null true 0.000000
+f110 op skip 
+f111 op skip 
+f114 show horse|Pudding|My name is Pudding. It is painted on the stable. He has read it.
+f114 thought
+f116 reveal 1
+f117 reveal 2
+f119 reveal 3
+f120 reveal 4
+f122 reveal 5
+f123 reveal 6
+f124 reveal 7
+f126 reveal 8
+f127 reveal 9
+f129 reveal 10
+f130 reveal 11
+f132 reveal 12
+f133 reveal 13
+f135 reveal 14
+f136 reveal 15
+f137 reveal 16
+f139 reveal 17
+f140 reveal 18
+f142 reveal 19
+f143 reveal 20
+f145 reveal 21
+f146 reveal 22
+f147 reveal 23
+f149 reveal 24
+f150 op say gate_seen
+f150 reveal 25
+f150 state horse true 0.000000
+f152 reveal 26
+f153 reveal 27
+f155 reveal 28
+f156 reveal 29
+f157 reveal 30
+f159 reveal 31
+f160 reveal 32
+f162 reveal 33
+f163 reveal 34
+f165 reveal 35
+f166 reveal 36
+f167 reveal 37
+f169 reveal 38
+f170 reveal 39
+f172 reveal 40
+f173 reveal 41
+f174 reveal 42
+f176 reveal 43
+f177 reveal 44
+f179 reveal 45
+f180 reveal 46
+f182 reveal 47
+f183 reveal 48
+f184 reveal 49
+f186 reveal 50
+f187 reveal 51
+f189 reveal 52
+f190 reveal 53
+f192 reveal 54
+f193 reveal 55
+f194 reveal 56
+f196 reveal 57
+f197 reveal 58
+f199 reveal 59
+f200 reveal 60
+f200 state horse true 0.000000
+f202 reveal 61
+f203 reveal 62
+f204 reveal 63
+f206 reveal 64
+f250 state null true 0.000000
+f300 state null true 0.000000
+f350 state null true 0.000000
+f377 hide
+f391 show knight|Sir Osric|To Lower Puddle! They have a dragon. Or a drain. The letter was smudged.
+f393 reveal 1
+f394 reveal 2
+f396 reveal 3
+f397 reveal 4
+f397 blip knight 80
+f399 reveal 5
+f400 reveal 6
+f400 state knight true 0.000000
+f401 reveal 7
+f401 blip knight 108
+f403 reveal 8
+f404 reveal 9
+f406 reveal 10
+f406 blip knight 90
+f407 reveal 11
+f409 reveal 12
+f410 reveal 13
+f410 blip knight 113
+f412 reveal 14
+f413 reveal 15
+f414 reveal 16
+f416 reveal 17
+f417 reveal 18
+f417 blip knight 102
+f419 reveal 19
+f420 reveal 20
+f422 reveal 21
+f422 blip knight 142
+f423 reveal 22
+f424 reveal 23
+f426 reveal 24
+f426 blip knight 121
+f427 reveal 25
+f429 reveal 26
+f430 reveal 27
+f432 reveal 28
+f432 blip knight 125
+f433 reveal 29
+f434 reveal 30
+f436 reveal 31
+f436 blip knight 145
+f437 reveal 32
+f439 reveal 33
+f440 reveal 34
+f440 blip knight 145
+f442 reveal 35
+f443 reveal 36
+f444 reveal 37
+f446 reveal 38
+f446 blip knight 117
+f447 reveal 39
+f449 reveal 40
+f450 reveal 41
+f450 blip knight 138
+f450 state knight true 0.000000
+f451 reveal 42
+f453 reveal 43
+f454 reveal 44
+f454 blip knight 158
+f456 reveal 45
+f457 reveal 46
+f459 reveal 47
+f459 blip knight 157
+f460 reveal 48
+f461 reveal 49
+f463 reveal 50
+f463 blip knight 134
+f464 reveal 51
+f466 reveal 52
+f467 reveal 53
+f469 reveal 54
+f469 blip knight 162
+f470 reveal 55
+f471 reveal 56
+f473 reveal 57
+f473 blip knight 173
+f474 reveal 58
+f476 reveal 59
+f477 reveal 60
+f479 reveal 61
+f479 blip knight 180
+f480 reveal 62
+f481 reveal 63
+f483 reveal 64
+f484 reveal 65
+f484 blip knight 180
+f486 reveal 66
+f487 reveal 67
+f489 reveal 68
+f489 blip knight 168
+f490 reveal 69
+f491 reveal 70
+f493 reveal 71
+f493 blip knight 171
+f494 reveal 72
+f500 state null true 0.000000
+f550 state null true 0.000000
+f600 state null true 0.000000
+f650 state null true 0.000000
+f680 hide
+f694 show horse|Pudding|My job: get him there in one piece. His job: tell everyone he did it.
+f694 thought
+f696 reveal 1
+f697 reveal 2
+f699 reveal 3
+f700 reveal 4
+f700 state horse true 0.000000
+f702 reveal 5
+f703 reveal 6
+f704 reveal 7
+f706 reveal 8
+f707 reveal 9
+f709 reveal 10
+f710 reveal 11
+f712 reveal 12
+f713 reveal 13
+f715 reveal 14
+f716 reveal 15
+f717 reveal 16
+f719 reveal 17
+f720 reveal 18
+f722 reveal 19
+f723 reveal 20
+f725 reveal 21
+f726 reveal 22
+f727 reveal 23
+f729 reveal 24
+f730 reveal 25
+f732 reveal 26
+f733 reveal 27
+f735 reveal 28
+f736 reveal 29
+f737 reveal 30
+f739 reveal 31
+f740 reveal 32
+f742 reveal 33
+f743 reveal 34
+f745 reveal 35
+f746 reveal 36
+f747 reveal 37
+f749 reveal 38
+f750 reveal 39
+f750 state horse true 0.000000
+f752 reveal 40
+f753 reveal 41
+f754 reveal 42
+f756 reveal 43
+f757 reveal 44
+f759 reveal 45
+f760 reveal 46
+f762 reveal 47
+f763 reveal 48
+f764 reveal 49
+f766 reveal 50
+f767 reveal 51
+f769 reveal 52
+f770 reveal 53
+f772 reveal 54
+f773 reveal 55
+f774 reveal 56
+f776 reveal 57
+f777 reveal 58
+f779 reveal 59
+f780 reveal 60
+f782 reveal 61
+f783 reveal 62
+f784 reveal 63
+f786 reveal 64
+f787 reveal 65
+f789 reveal 66
+f790 reveal 67
+f792 reveal 68
+f793 reveal 69
+f800 state null true 0.000000
+f850 state null true 0.000000
+f900 op say fence_jumped
+f900 state null true 0.000000
+f950 state null true 0.000000
+f973 hide
+f973 then intro_done
+f987 show knight|Sir Osric|HA! I leapt it!
+f989 reveal 1
+f990 reveal 2
+f992 reveal 3
+f993 reveal 4
+f995 reveal 5
+f995 blip knight 78
+f996 reveal 6
+f997 reveal 7
+f999 reveal 8
+f999 blip knight 109
+f1000 reveal 9
+f1000 state knight true 0.000000
+f1002 reveal 10
+f1003 reveal 11
+f1003 blip knight 127
+f1005 reveal 12
+f1006 reveal 13
+f1008 reveal 14
+f1008 blip knight 130
+f1009 reveal 15
+f1050 state null true 0.000000
+f1089 hide
+f1100 state null true 0.183333
+f1103 show horse|Pudding|You sat. I leapt.
+f1103 thought
+f1105 reveal 1
+f1106 reveal 2
+f1108 reveal 3
+f1109 reveal 4
+f1111 reveal 5
+f1112 reveal 6
+f1113 reveal 7
+f1115 reveal 8
+f1116 reveal 9
+f1118 reveal 10
+f1119 reveal 11
+f1121 reveal 12
+f1122 reveal 13
+f1124 reveal 14
+f1125 reveal 15
+f1126 reveal 16
+f1128 reveal 17
+f1150 state null true 0.000000
+f1200 state null true 0.000000
+f1240 hide
+f1250 state null false 0.166667
+f1300 state null false 1.000000
+f1350 state null false 1.833333
+f1400 state null false 2.666667
+f1450 state null false 3.500000
+f1500 op say_one hay_h
+f1500 show horse|Pudding|Hay. The breakfast of champions and also of me.
+f1500 thought
+f1500 state horse true 0.000000
+f1502 reveal 1
+f1503 reveal 2
+f1505 reveal 3
+f1506 reveal 4
+f1508 reveal 5
+f1509 reveal 6
+f1510 reveal 7
+f1512 reveal 8
+f1513 reveal 9
+f1515 reveal 10
+f1516 reveal 11
+f1518 reveal 12
+f1519 reveal 13
+f1520 op say_one drink_h
+f1521 reveal 14
+f1522 reveal 15
+f1523 reveal 16
+f1525 reveal 17
+f1526 reveal 18
+f1528 reveal 19
+f1529 reveal 20
+f1531 reveal 21
+f1532 reveal 22
+f1533 reveal 23
+f1535 reveal 24
+f1536 reveal 25
+f1538 reveal 26
+f1539 reveal 27
+f1540 op say gate_kicked
+f1540 hide
+f1540 show knight|Sir Osric|It yields before my gaze!
+f1542 reveal 1
+f1543 reveal 2
+f1545 reveal 3
+f1546 reveal 4
+f1546 blip knight 125
+f1548 reveal 5
+f1549 reveal 6
+f1550 reveal 7
+f1550 blip knight 115
+f1550 state knight true 0.000000
+f1552 reveal 8
+f1553 reveal 9
+f1555 reveal 10
+f1556 reveal 11
+f1556 blip knight 109
+f1558 reveal 12
+f1559 reveal 13
+f1561 reveal 14
+f1561 blip knight 125
+f1562 reveal 15
+f1563 reveal 16
+f1565 reveal 17
+f1566 reveal 18
+f1566 blip knight 127
+f1568 reveal 19
+f1569 reveal 20
+f1571 reveal 21
+f1571 blip knight 124
+f1572 reveal 22
+f1573 reveal 23
+f1575 reveal 24
+f1575 blip knight 125
+f1576 reveal 25
+f1600 state null true 0.000000
+f1650 state null true 0.000000
+f1700 state null true 0.000000
+f1709 hide
+f1750 state null false 0.683333
+f1800 state null false 1.516667
+f1850 state null false 2.350000
+f1900 op say bandits_meet
+f1900 show bandit|Weasel|Well, well. A tin man on a pony.
+f1900 state bandit true 0.000000
+f1902 reveal 1
+f1903 reveal 2
+f1905 reveal 3
+f1905 blip bandit 111
+f1906 reveal 4
+f1908 reveal 5
+f1909 reveal 6
+f1910 reveal 7
+f1910 blip bandit 126
+f1912 reveal 8
+f1913 reveal 9
+f1915 reveal 10
+f1915 blip bandit 118
+f1916 reveal 11
+f1918 reveal 12
+f1919 reveal 13
+f1919 blip bandit 78
+f1921 reveal 14
+f1922 reveal 15
+f1923 reveal 16
+f1923 blip bandit 121
+f1925 reveal 17
+f1926 reveal 18
+f1928 reveal 19
+f1928 blip bandit 128
+f1929 reveal 20
+f1931 reveal 21
+f1932 reveal 22
+f1933 reveal 23
+f1933 blip bandit 134
+f1935 reveal 24
+f1936 reveal 25
+f1938 reveal 26
+f1938 blip bandit 123
+f1939 reveal 27
+f1941 reveal 28
+f1942 reveal 29
+f1942 blip bandit 140
+f1943 reveal 30
+f1945 reveal 31
+f1946 reveal 32
+f1950 state null true 0.000000
+f1960 op say windmill_hit
+f2000 op say river_dunk
+f2000 state null true 0.000000
+f2040 hide
+f2050 state null true 0.166667
+f2054 show horse|Pudding|I did try.
+f2054 thought
+f2056 reveal 1
+f2057 reveal 2
+f2059 reveal 3
+f2060 reveal 4
+f2062 reveal 5
+f2063 reveal 6
+f2064 reveal 7
+f2066 reveal 8
+f2067 reveal 9
+f2069 reveal 10
+f2100 state null true 0.000000
+f2139 hide
+f2139 then hit_done
+f2150 state null true 0.183333
+f2153 show knight|Sir Osric|Blub... I meant to... blub...
+f2155 reveal 1
+f2156 reveal 2
+f2158 reveal 3
+f2158 blip knight 120
+f2159 reveal 4
+f2161 reveal 5
+f2162 reveal 6
+f2163 reveal 7
+f2165 reveal 8
+f2166 reveal 9
+f2166 blip knight 82
+f2168 reveal 10
+f2169 reveal 11
+f2171 reveal 12
+f2171 blip knight 113
+f2172 reveal 13
+f2174 reveal 14
+f2175 reveal 15
+f2175 blip knight 131
+f2176 reveal 16
+f2178 reveal 17
+f2179 reveal 18
+f2179 blip knight 129
+f2181 reveal 19
+f2182 reveal 20
+f2184 reveal 21
+f2185 reveal 22
+f2186 reveal 23
+f2186 blip knight 121
+f2188 reveal 24
+f2189 reveal 25
+f2191 reveal 26
+f2191 blip knight 124
+f2192 reveal 27
+f2194 reveal 28
+f2195 reveal 29
+f2200 state null true 0.000000
+f2250 state null true 0.000000
+f2300 state null true 0.000000
+f2338 hide
+f2350 state null false 0.200000
+f2400 state null false 1.033333
+f2450 state null false 1.866667
+f2500 state null false 2.700000
+f2550 state null false 3.533333
+f2600 state null false 4.366667
+f2650 state null false 5.200000
+f2700 state null false 6.033333
+f2750 state null false 6.866667
+f2800 state null false 7.700000
+f2850 state null false 8.533333
+f2900 op say chickens_farmer
+f2900 show npc|Farmer Hobb|Oi! You tin-plated oaf! Them are my best layers!
+f2900 state npc true 0.000000
+f2902 reveal 1
+f2903 reveal 2
+f2905 reveal 3
+f2906 reveal 4
+f2908 reveal 5
+f2908 blip npc 94
+f2909 reveal 6
+f2910 reveal 7
+f2912 reveal 8
+f2913 reveal 9
+f2913 blip npc 125
+f2915 reveal 10
+f2916 reveal 11
+f2918 reveal 12
+f2919 reveal 13
+f2919 blip npc 125
+f2921 reveal 14
+f2922 reveal 15
+f2923 reveal 16
+f2923 blip npc 132
+f2925 reveal 17
+f2926 reveal 18
+f2928 reveal 19
+f2929 reveal 20
+f2929 blip npc 131
+f2930 op say finale
+f2930 hide
+f2930 show knight|Sir Osric|You are welcome, madam!
+f2932 reveal 1
+f2933 reveal 2
+f2935 reveal 3
+f2935 blip knight 120
+f2936 reveal 4
+f2938 reveal 5
+f2939 reveal 6
+f2939 blip knight 120
+f2940 reveal 7
+f2942 reveal 8
+f2943 reveal 9
+f2943 blip knight 128
+f2945 reveal 10
+f2946 reveal 11
+f2948 reveal 12
+f2948 blip knight 111
+f2949 reveal 13
+f2950 state knight true 0.000000
+f2951 reveal 14
+f2952 reveal 15
+f2952 blip knight 116
+f2953 reveal 16
+f2955 reveal 17
+f2956 reveal 18
+f2956 blip knight 127
+f2958 reveal 19
+f2959 reveal 20
+f2961 reveal 21
+f2961 blip knight 118
+f2962 reveal 22
+f2963 reveal 23
+f3000 op say stray
+f3000 state null true 0.000000
+f3050 state null true 0.000000
+f3058 hide
+f3058 then farmer_done
+f3072 show npc|Villager|It is him! The knight from the letter!
+f3074 reveal 1
+f3075 reveal 2
+f3077 reveal 3
+f3078 reveal 4
+f3078 blip npc 109
+f3080 reveal 5
+f3081 reveal 6
+f3082 reveal 7
+f3082 blip npc 111
+f3084 reveal 8
+f3085 reveal 9
+f3087 reveal 10
+f3088 reveal 11
+f3090 reveal 12
+f3090 blip npc 96
+f3091 reveal 13
+f3093 reveal 14
+f3094 reveal 15
+f3095 reveal 16
+f3095 blip npc 123
+f3097 reveal 17
+f3098 reveal 18
+f3100 reveal 19
+f3100 blip npc 122
+f3100 state npc true 0.000000
+f3101 reveal 20
+f3103 reveal 21
+f3104 reveal 22
+f3105 reveal 23
+f3105 blip npc 125
+f3107 reveal 24
+f3108 reveal 25
+f3110 reveal 26
+f3110 blip npc 135
+f3111 reveal 27
+f3113 reveal 28
+f3114 reveal 29
+f3114 blip npc 133
+f3115 reveal 30
+f3117 reveal 31
+f3118 reveal 32
+f3118 blip npc 140
+f3120 reveal 33
+f3121 reveal 34
+f3123 reveal 35
+f3123 blip npc 151
+f3124 reveal 36
+f3125 reveal 37
+f3127 reveal 38
+f3150 state null true 0.000000
+f3200 state null true 0.000000
+f3250 hide
+f3250 state null true 0.000000
+f3264 show knight|Sir Osric|People of Lower Puddle! Your troubles are over! I have slain giants, cockatrices, and a river!
+f3266 reveal 1
+f3267 reveal 2
+f3269 reveal 3
+f3269 blip knight 114
+f3270 reveal 4
+f3272 reveal 5
+f3273 reveal 6
+f3273 blip knight 107
+f3274 reveal 7
+f3276 reveal 8
+f3277 reveal 9
+f3277 blip knight 111
+f3279 reveal 10
+f3280 reveal 11
+f3282 reveal 12
+f3282 blip knight 123
+f3283 reveal 13
+f3285 reveal 14
+f3286 reveal 15
+f3286 blip knight 129
+f3287 reveal 16
+f3289 reveal 17
+f3290 reveal 18
+f3290 blip knight 135
+f3292 reveal 19
+f3293 reveal 20
+f3295 reveal 21
+f3295 blip knight 129
+f3296 reveal 22
+f3297 reveal 23
+f3299 reveal 24
+f3300 op clear 
+f3300 hide
+f3300 state null false 0.016667
+f3310 op say windmill_urge
+f3310 show knight|Sir Osric|A GIANT! Four arms and no manners! CHARGE!
+f3312 reveal 1
+f3313 reveal 2
+f3315 reveal 3
+f3315 blip knight 74
+f3316 reveal 4
+f3318 reveal 5
+f3319 reveal 6
+f3319 blip knight 84
+f3320 reveal 7
+f3322 reveal 8
+f3323 reveal 9
+f3325 reveal 10
+f3325 blip knight 80
+f3326 reveal 11
+f3328 reveal 12
+f3329 reveal 13
+f3329 blip knight 127
+f3330 op clear 
+f3330 hide
+f3350 state null false 0.350000
+f3400 op say_idx bandit_kicked
+f3400 show knight|Sir Osric|Felled! By my blade!
+f3400 state knight true 0.000000
+f3402 reveal 1
+f3403 reveal 2
+f3405 reveal 3
+f3405 blip knight 111
+f3406 reveal 4
+f3408 reveal 5
+f3409 reveal 6
+f3409 blip knight 106
+f3410 reveal 7
+f3412 reveal 8
+f3413 reveal 9
+f3413 blip knight 75
+f3415 reveal 10
+f3416 reveal 11
+f3418 reveal 12
+f3418 blip knight 121
+f3419 reveal 13
+f3420 op say_idx bandit_kicked
+f3421 reveal 14
+f3422 reveal 15
+f3422 blip knight 113
+f3423 reveal 16
+f3425 reveal 17
+f3426 reveal 18
+f3426 blip knight 118
+f3428 reveal 19
+f3429 reveal 20
+f3440 op say mabel_staggered
+f3450 state null true 0.000000
+f3460 op say_one bandits_stunned
+f3470 hide
+f3484 show bandit|Weasel|Gah! It SCREAMED at me!
+f3486 reveal 1
+f3487 reveal 2
+f3489 reveal 3
+f3489 blip bandit 107
+f3490 reveal 4
+f3492 reveal 5
+f3493 reveal 6
+f3493 blip bandit 79
+f3494 reveal 7
+f3496 reveal 8
+f3497 reveal 9
+f3497 blip bandit 92
+f3499 reveal 10
+f3500 reveal 11
+f3500 state bandit true 0.000000
+f3502 reveal 12
+f3502 blip bandit 81
+f3503 reveal 13
+f3505 reveal 14
+f3506 reveal 15
+f3506 blip bandit 84
+f3507 reveal 16
+f3509 reveal 17
+f3510 reveal 18
+f3510 blip bandit 115
+f3512 reveal 19
+f3513 reveal 20
+f3515 reveal 21
+f3515 blip bandit 130
+f3516 reveal 22
+f3517 reveal 23
+f3550 state null true 0.000000
+f3600 state null true 0.000000
+f3644 hide
+f3650 state null false 0.100000
+f3700 state null false 0.933333
+f3750 state null false 1.766667
+f3800 state null false 2.600000
+f3850 state null false 3.433333
+f3900 state null false 4.266667
+f3950 state null false 5.100000
+f4000 op say_line tired
+f4000 show horse|Pudding|My legs are filing a complaint.
+f4000 thought
+f4000 state horse true 0.000000
+f4002 reveal 1
+f4003 reveal 2
+f4005 reveal 3
+f4006 reveal 4
+f4008 reveal 5
+f4009 reveal 6
+f4010 op say_line tired
+f4010 hide
+f4010 show horse|Pudding|I need a minute. And an apple.
+f4010 thought
+f4012 reveal 1
+f4013 reveal 2
+f4015 reveal 3
+f4016 reveal 4
+f4018 reveal 5
+f4019 reveal 6
+f4020 op say_one_idx idle
+f4020 reveal 7
+f4022 reveal 8
+f4023 reveal 9
+f4025 reveal 10
+f4026 reveal 11
+f4028 reveal 12
+f4029 reveal 13
+f4031 reveal 14
+f4032 reveal 15
+f4033 reveal 16
+f4035 reveal 17
+f4036 reveal 18
+f4038 reveal 19
+f4039 reveal 20
+f4041 reveal 21
+f4042 reveal 22
+f4043 reveal 23
+f4045 reveal 24
+f4046 reveal 25
+f4048 reveal 26
+f4049 reveal 27
+f4050 state horse true 0.000000
+f4051 reveal 28
+f4052 reveal 29
+f4053 reveal 30
+f4100 state null true 0.000000
+f4150 state null true 0.000000
+f4198 hide
+f4200 state null false 0.033333
+f4250 state null false 0.866667
+f4300 state null false 1.700000
+f4350 state null false 2.533333
+f4400 op say_one_idx idle
+f4400 show knight|Sir Osric|You are a fine steed, Stormbreaker. Slow. But fine.
+f4400 state knight true 0.000000
+f4402 reveal 1
+f4403 reveal 2
+f4405 reveal 3
+f4405 blip knight 120
+f4406 reveal 4
+f4408 reveal 5
+f4409 reveal 6
+f4409 blip knight 120
+f4410 op skip 
+f4410 reveal 51
+f4411 op skip 
+f4411 hide
+f4412 op skip 
+f4413 op skip 
+f4414 op skip 
+f4425 show horse|Pudding|I can gallop. I choose peace.
+f4425 thought
+f4427 reveal 1
+f4428 reveal 2
+f4430 reveal 3
+f4431 reveal 4
+f4433 reveal 5
+f4434 reveal 6
+f4435 reveal 7
+f4437 reveal 8
+f4438 reveal 9
+f4440 reveal 10
+f4441 reveal 11
+f4443 reveal 12
+f4444 reveal 13
+f4446 reveal 14
+f4447 reveal 15
+f4448 reveal 16
+f4450 reveal 17
+f4450 state horse true 0.000000
+f4451 reveal 18
+f4453 reveal 19
+f4454 reveal 20
+f4456 reveal 21
+f4457 reveal 22
+f4458 reveal 23
+f4460 reveal 24
+f4461 reveal 25
+f4463 reveal 26
+f4464 reveal 27
+f4466 reveal 28
+f4467 reveal 29
+f4500 state null true 0.000000
+f4550 state null true 0.000000
+f4600 state null true 0.000000
+f4610 hide
+f4650 state null false 0.666667
+f4700 state null false 1.500000
+f4750 state null false 2.333333
+f4800 state null false 3.166667
+f4850 state null false 4.000000

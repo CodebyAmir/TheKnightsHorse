@@ -1,0 +1,570 @@
+# A bot that plays the chapter through the same input actions a player uses,
+# logging what the game does, so the whole flow can be checked without a human.
+#
+#   godot --path . -- --windowed --ephemeral --bot=full [--shots=D:/some/dir] [--speed=2]
+# Scenarios: full, river, windmill, misc, bridge, idle
+extends Node
+
+var g
+var scenario := "full"
+var out_dir := ""
+var held := {}
+var _last := {}
+var _said := ""
+var _frames := 0
+var _errors := 0
+var _loud := -200.0
+var _loud_sum := 0.0
+var _loud_n := 0
+
+
+func _init(game, name: String) -> void:
+	g = game
+	scenario = name
+	process_priority = 1000
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="):
+			out_dir = a.substr(8)
+		elif a.begins_with("--speed="):
+			Engine.time_scale = maxf(0.1, float(a.substr(8)))
+	if out_dir != "":
+		DirAccess.make_dir_recursive_absolute(out_dir)
+	if DisplayServer.get_name() != "headless" and scenario != "boot":
+		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
+	# The test window never has focus; do not let that pause the game.
+	g.set("auto_pause", false)
+	_run()
+
+
+func _run() -> void:
+	await sleep(1.5)
+	print("BOT start: ", scenario, "  renderer=", RenderingServer.get_video_adapter_name(), "  audio=", AudioServer.get_driver_name())
+	await shot("00-title")
+	match scenario:
+		"full": await full()
+		"river": await river()
+		"windmill": await windmill()
+		"misc": await misc()
+		"bridge": await bridge()
+		"idle": await idle()
+		"boot": await boot()
+		_: print("BOT unknown scenario ", scenario)
+	release()
+	print("BOT audio: loudest peak %.1f dB, average peak level %.1f dB over the run" % [_loud, linear_to_db(maxf(_loud_sum / maxi(_loud_n, 1), 0.000001))])
+	print("BOT DONE")
+	get_tree().quit()
+
+
+# ------------------------------------------------------------------ watching the game
+
+func _process(_dt: float) -> void:
+	_frames += 1
+	# How loud is the game right now? (peak of the final mix this frame)
+	var pk := maxf(AudioServer.get_bus_peak_volume_left_db(0, 0), AudioServer.get_bus_peak_volume_right_db(0, 0))
+	_loud = maxf(_loud, pk)
+	_loud_sum += db_to_linear(pk)
+	_loud_n += 1
+	if g == null or g.get("player") == null:
+		return
+	var cur := {
+		"mode": g.mode,
+		"glory": int(round(g.glory)),
+		"armor": g.armor,
+		"urge": g.urge.id if g.urge != null else "",
+		"cp": g.checkpoint,
+		"knight": g.knight.state,
+	}
+	for k in cur:
+		if _last.has(k) and _last[k] != cur[k]:
+			print("    %s: %s -> %s" % [k, _last[k], cur[k]])
+	_last = cur
+	var cur_line = g.dialogue.get("_current")
+	var text := ""
+	if cur_line != null:
+		text = "%s: %s" % [cur_line.line.who, cur_line.line.text]
+	if text != "" and text != _said:
+		print("    say: ", text.substr(0, 110))
+	_said = text
+
+
+func state() -> Dictionary:
+	var p = g.player
+	return {
+		"mode": g.mode, "x": p.x, "y": p.y, "z": p.z, "yaw": p.yaw, "speed": p.speed, "cam": g.cam.yaw,
+		"stam": p.stamina, "grounded": p.grounded, "glory": g.glory, "armor": g.armor,
+		"urge": g.urge.id if g.urge != null else "", "cp": g.checkpoint,
+		"mounted": g.knight.mounted(), "kstate": g.knight.state, "water": p.water, "exhausted": p.exhausted,
+	}
+
+
+func flush(label: String) -> Dictionary:
+	var s := state()
+	print("--- %s: mode=%s pos=(%.1f, %.1f) glory=%d armour=%s stam=%d cp=%s urge=%s knight=%s" % [label, s.mode, s.x, s.z, int(round(s.glory)), s.armor, int(round(s.stam)), s.cp, s.urge, s.kstate])
+	return s
+
+
+func shot(name: String) -> void:
+	if out_dir == "" or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	var err := get_viewport().get_texture().get_image().save_png(out_dir.path_join(name + ".png"))
+	print("saved ", name, "" if err == OK else " ERROR %d" % err)
+
+
+func sleep(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, false).timeout
+
+
+# ------------------------------------------------------------------ pressing things
+
+func keys(want: Dictionary) -> void:
+	for k in held.keys():
+		if not want.has(k):
+			Input.action_release("kh_" + k)
+			held.erase(k)
+	for k in want:
+		if not held.has(k):
+			Input.action_press("kh_" + k)
+			held[k] = true
+
+
+func release() -> void:
+	keys({})
+
+
+func press(action: String) -> void:
+	Input.action_press("kh_" + action)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	Input.action_release("kh_" + action)
+
+
+static func wrap_pi(a: float) -> float:
+	return atan2(sin(a), cos(a))
+
+
+## Steer toward a point with the movement keys, relative to the camera, like a player would.
+func steer_keys(s: Dictionary, tx: float, tz: float, gallop: bool) -> Dictionary:
+	var dx: float = tx - s.x
+	var dz: float = tz - s.z
+	var d := maxf(sqrt(dx * dx + dz * dz), 0.0001)
+	var fx := sin(s.cam)
+	var fz := cos(s.cam)
+	var fwd := (dx * fx + dz * fz) / d
+	var right := (dx * -fz + dz * fx) / d
+	var want := {}
+	if fwd > 0.38:
+		want["forward"] = true
+	if fwd < -0.38:
+		want["back"] = true
+	var side := 0.1 if fwd > 0.38 else 0.38  # tap sideways for small corrections, as a player does
+	if right > side:
+		want["right"] = true
+	if right < -side:
+		want["left"] = true
+	if want.has("back") and want.size() == 1:
+		want["right"] = true  # straight back means brake; turn round instead
+	if gallop and not s.exhausted and s.stam > 12:
+		want["gallop"] = true
+	return want
+
+
+## opts: gallop, tol, timeout, until (Callable(state) -> bool), on_tick (Callable(state))
+func go_to(tx: float, tz: float, opts: Dictionary = {}) -> Dictionary:
+	var gallop: bool = opts.get("gallop", false)
+	var tol: float = opts.get("tol", 2.0)
+	var timeout: float = opts.get("timeout", 40.0)
+	var until = opts.get("until")
+	var on_tick = opts.get("on_tick")
+	var t := 0.0
+	var stuck := 0
+	while true:
+		var s := state()
+		if s.mode != "play":
+			release()
+			return s
+		if Vector2(tx - s.x, tz - s.z).length() < tol or (until != null and until.call(s)):
+			return s
+		if t > timeout:
+			print("    (go_to %.0f,%.0f timed out at %.1f,%.1f)" % [tx, tz, s.x, s.z])
+			return s
+		if on_tick != null:
+			await on_tick.call(s)
+		# Pressed against something low? Jump it.
+		stuck = stuck + 1 if (s.speed < 2.2 and held.has("forward")) else 0
+		if stuck > 25 and s.grounded:
+			stuck = 0
+			keys({"forward": true, "gallop": true})
+			await sleep(0.25)
+			await press("jump")
+			await sleep(0.5)
+			t += 0.75
+		keys(steer_keys(s, tx, tz, gallop))
+		await sleep(0.05)
+		t += 0.05
+	return state()
+
+
+func road_points() -> Array:
+	var out := []
+	var path: Array = g.terrain.path
+	for i in range(0, path.size(), 4):
+		out.append(path[i])
+	return out
+
+
+func follow_road(to_z: float, opts: Dictionary = {}) -> Dictionary:
+	var pts := road_points()
+	var last_z := -1e9
+	var fails := 0
+	var until = opts.get("until")
+	while true:
+		var s := state()
+		if s.mode != "play" or s.z >= to_z or (until != null and until.call(s)):
+			return s
+		fails = fails + 1 if s.z < last_z + 1.0 else 0
+		last_z = s.z
+		if fails > 3:
+			print("    (follow_road gave up at %.1f,%.1f)" % [s.x, s.z])
+			return s
+		var next = pts[pts.size() - 1]
+		for p in pts:
+			if p.z > s.z + 5.0:
+				next = p
+				break
+		var o := opts.duplicate()
+		o["tol"] = 3.0
+		o["timeout"] = 12.0
+		o["until"] = func(q): return q.z >= to_z or (until != null and until.call(q))
+		var r := await go_to(next.x, next.z, o)
+		if r.mode != "play":
+			return r
+	return state()
+
+
+## Turn our back on something and let fly.
+func kick_at(tx: float, tz: float, reach: float = 2.2) -> void:
+	for tries in 6:
+		var s := state()
+		if s.mode != "play":
+			return
+		var d := Vector2(s.x - tx, s.z - tz).length()
+		if d > reach + 0.9:
+			s = await go_to(tx, tz, {"tol": reach + 0.6, "timeout": 6.0})
+			d = Vector2(s.x - tx, s.z - tz).length()
+		# Walk away from it until we face away and are in range.
+		var ax: float = s.x + (s.x - tx) / maxf(d, 0.001) * 6.0
+		var az: float = s.z + (s.z - tz) / maxf(d, 0.001) * 6.0
+		var t := 0.0
+		while true:
+			s = state()
+			var away := atan2(s.x - tx, s.z - tz)
+			var dd := Vector2(s.x - tx, s.z - tz).length()
+			if absf(wrap_pi(s.yaw - away)) < 0.35 and dd > reach * 0.55:
+				break
+			if dd > reach + 1.4:
+				break  # drifted off; come back round
+			if t > 5.0:
+				break
+			keys(steer_keys(s, ax, az, false))
+			await sleep(0.04)
+			t += 0.04
+		release()
+		await press("kick")
+		await sleep(0.7)
+		s = state()
+		if Vector2(s.x - tx, s.z - tz).length() < reach + 1.2:
+			return
+
+
+func start(checkpoint: int = 0, z = null) -> void:
+	g.debug_start(checkpoint)
+	if z != null:
+		g.debug_teleport(z)
+	await sleep(2.6)
+
+
+func fps() -> void:
+	var f0 := _frames
+	var t0 := Time.get_ticks_msec()
+	await sleep(2.0)
+	var secs := (Time.get_ticks_msec() - t0) / 1000.0
+	print("    fps ~%.0f  tris=%d  calls=%d  video mem=%.0f MB" % [(_frames - f0) / secs,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0])
+
+
+# ------------------------------------------------------------------ scenarios
+
+## Just start up the way a player would, report the window, and leave.
+func boot() -> void:
+	await sleep(1.0)
+	print("    window mode=%d size=%s screen=%s viewport=%s" % [DisplayServer.window_get_mode(), DisplayServer.window_get_size(), DisplayServer.screen_get_size(), get_viewport().get_visible_rect().size])
+	print("    menu=%s  settings.fullscreen=%s  music playing=%s" % [g.menus.current(), Settings.values.fullscreen, AudioServer.get_bus_peak_volume_left_db(AudioServer.get_bus_index("Music"), 0) > -60.0])
+	await shot("01-boot")
+	# Switch to a window and back, the way F11 / the Fullscreen setting does.
+	Desktop.set_fullscreen(false)
+	await sleep(0.8)
+	print("    after switching off: window mode=%d size=%s viewport=%s setting=%s" % [DisplayServer.window_get_mode(), DisplayServer.window_get_size(), get_viewport().get_visible_rect().size, Settings.values.fullscreen])
+	await shot("02-windowed")
+	Desktop.set_fullscreen(true)
+	await sleep(0.8)
+	print("    after switching on: window mode=%d size=%s viewport=%s setting=%s" % [DisplayServer.window_get_mode(), DisplayServer.window_get_size(), get_viewport().get_visible_rect().size, Settings.values.fullscreen])
+	await shot("03-fullscreen-again")
+
+
+func idle() -> void:
+	await start(0)
+	await fps()
+	await shot("02-start")
+	await flush("start")
+	keys({"forward": true})
+	await sleep(3.0)
+	await shot("03-walking")
+	await flush("walked")
+
+
+func full() -> void:
+	var lv = g.level
+	var cps: Array = lv.checkpoints
+	var bridge_z: float = lv.bridge_z
+	await start(0)
+	await fps()
+	await shot("02-start")
+
+	# 1. The paddock gate: kick it open.
+	await go_to(0, 18.5, {"tol": 1.2})
+	await flush("at the gate")
+	await kick_at(0, 22, 2.0)
+	await sleep(0.6)
+	await shot("10-gate-kicked")
+	await flush("gate kicked")
+
+	# 2. Chickens: charge the flock.
+	await go_to(0, 46, {"gallop": true, "tol": 3.0})
+	await go_to(0, 53, {"tol": 2.0})
+	await sleep(1.5)
+	await shot("11-chicken-urge")
+	await flush("chicken urge")
+	for i in 6:
+		var cx := 0.0
+		var cz := 0.0
+		for c in lv.chickens:
+			cx += c.x
+			cz += c.z
+		cx /= lv.chickens.size()
+		cz /= lv.chickens.size()
+		var s := await go_to(cx, cz, {"gallop": true, "tol": 2.0, "timeout": 8.0, "until": func(q): return q.urge != "chickens"})
+		if s.urge != "chickens":
+			break
+	release()
+	await sleep(0.9)
+	await shot("12-chickens-routed")
+	await flush("chickens")
+
+	# 3. First shrine.
+	await go_to(cps[0].x, cps[0].z, {"tol": 4.0, "timeout": 30.0})
+	await sleep(0.7)
+	await shot("13-shrine")
+	await flush("shrine 1")
+
+	# 4. Windmill urge: take him to the scarecrow instead.
+	await follow_road(124)
+	release()
+	await sleep(1.8)
+	await shot("14-windmill-urge")
+	await flush("windmill urge")
+	await go_to(lv.scarecrow_pos.x, lv.scarecrow_pos.z, {"gallop": true, "tol": 1.0, "timeout": 30.0, "until": func(q): return q.urge != "windmill"})
+	release()
+	await sleep(1.2)
+	await shot("15-scarecrow")
+	await flush("scarecrow")
+
+	# 5. Back to the road, second shrine, on to the river.
+	await go_to(cps[1].x, cps[1].z, {"gallop": true, "tol": 4.0, "timeout": 40.0})
+	await flush("shrine 2")
+	await follow_road(268, {"gallop": true})
+	release()
+	await sleep(1.5)
+	await shot("16-river-urge")
+	await flush("river urge")
+
+	# 6. The bridge: gallop and jump the gap.
+	await go_to(0, bridge_z - 14, {"tol": 1.5, "timeout": 30.0})
+	await shot("17-bridge")
+	var jumped := [false]
+	await go_to(0, bridge_z + 12, {"gallop": true, "tol": 2.0, "timeout": 12.0, "on_tick": func(s):
+		if not jumped[0] and s.z > bridge_z - 1.75 - 2.4:
+			jumped[0] = true
+			await press("jump")})
+	await shot("18-after-bridge")
+	await flush("bridge")
+	await go_to(cps[2].x, cps[2].z, {"tol": 4.0, "timeout": 30.0})
+	await flush("shrine 3")
+
+	# 7. Brigands: stun with a whinny, then kick each one.
+	await follow_road(375)
+	release()
+	await sleep(2.5)
+	await shot("19-bandits")
+	await flush("bandits meet")
+	for round_ in 10:
+		var s := state()
+		if s.mode != "play":
+			break
+		var any_threat := false
+		var live := []
+		for b in lv.bandits:
+			if b.threat():
+				any_threat = true
+				if b.solid():
+					live.append(b)
+		if not any_threat:
+			break
+		if live.is_empty():
+			await sleep(0.5)
+			continue
+		live.sort_custom(func(a, b): return Vector2(a.x - s.x, a.z - s.z).length() < Vector2(b.x - s.x, b.z - s.z).length())
+		var t = live[0]
+		var tx: float = t.x
+		var tz: float = t.z
+		await go_to(tx, tz, {"tol": 4.5, "timeout": 10.0})
+		release()
+		await press("whinny")  # whinny: stuns nearby brigands
+		await sleep(0.35)
+		await kick_at(tx, tz, 2.0)
+		if round_ == 0:
+			await shot("20-bandit-kicked")
+		await flush("bandit round %d" % round_)
+	await sleep(1.5)
+	await shot("21-bandits-done")
+	await flush("bandits done")
+
+	# 8. Barricade, last shrine, village.
+	var s2 := state()
+	if s2.mode == "play":
+		await go_to(lv.barricade.x, lv.barricade.z - 3.2, {"tol": 1.2, "timeout": 20.0})
+		await kick_at(lv.barricade.x, lv.barricade.z, 2.0)
+		await sleep(0.8)
+		await shot("22-barricade")
+		await flush("barricade")
+		await go_to(cps[3].x, cps[3].z, {"gallop": true, "tol": 4.0, "timeout": 40.0})
+		await flush("shrine 4")
+		await follow_road(466, {"gallop": true})
+		await shot("23-village-gate")
+		await go_to(lv.finish.x, lv.finish.z, {"tol": 3.0, "timeout": 40.0})
+		release()
+		await flush("finish")
+		await sleep(4.0)
+		await shot("24-finale")
+		for i in 40:
+			if state().mode == "results":
+				break
+			await sleep(1.0)
+		await sleep(2.5)
+		await shot("25-results")
+		await flush("results")
+
+
+func river() -> void:
+	# Let him have his swim: straight into the deep pool.
+	var lv = g.level
+	await start(2, 262)
+	await follow_road(268)
+	await sleep(1.0)
+	await go_to(lv.deep_pool.x, lv.deep_pool.z, {"tol": 1.5, "timeout": 30.0})
+	release()
+	await sleep(1.5)
+	await shot("30-dunk")
+	await flush("dunk")
+	await sleep(6.0)
+	await shot("31-after-dunk")
+	await flush("after dunk")
+	# Then cross at the ford.
+	await go_to(46, lv.bridge_z - 20, {"tol": 3.0, "timeout": 40.0})
+	var bz: float = lv.bridge_z
+	await go_to(46, bz + 40, {"tol": 3.0, "timeout": 40.0, "until": func(q): return q.urge != "river" and q.z > bz + 20})
+	await shot("32-ford")
+	await flush("ford")
+
+
+func windmill() -> void:
+	# Do what he asks: charge the giant until it wins.
+	await start(1, 119)
+	await follow_road(124)
+	await sleep(1.2)
+	for i in 12:
+		if state().mode != "play":
+			break
+		await go_to(40 - 3.5, 150 + (3 if i % 2 else -3), {"tol": 1.0, "timeout": 6.0})
+		release()
+		await sleep(1.5)
+		if i == 1:
+			await shot("40-windmill-hit")
+		await flush("windmill pass %d" % i)
+	await sleep(3.5)
+	await shot("41-failed")
+	await flush("after windmill")
+
+
+func misc() -> void:
+	# Eating, bucking, whinny to hurry him, pause menu.
+	await start(0)
+	var food := []
+	for it in g.level.interactables:
+		if not it.used:
+			food.append(it)
+	food.sort_custom(func(a, b): return Vector2(a.x, a.z - 2).length() < Vector2(b.x, b.z - 2).length())
+	print("    nearest food: ", food[0].kind, " at ", food[0].x, ",", food[0].z)
+	keys({"forward": true, "gallop": true})
+	await sleep(0.9)
+	release()
+	await go_to(food[0].x, food[0].z, {"tol": maxf(0.8, food[0].r * 0.6), "timeout": 20.0})
+	release()
+	await sleep(0.5)
+	await shot("50-eat-prompt")
+	await press("interact")
+	await sleep(1.2)
+	await shot("51-eating")
+	await sleep(2.5)
+	await flush("ate")
+	keys({"buck": true})
+	await sleep(1.5)
+	release()
+	await shot("52-bucked")
+	await flush("bucked")
+	await sleep(2.5)
+	await shot("53-knight-down")
+	await press("whinny")
+	for i in 20:
+		if state().mounted:
+			break
+		await sleep(1.0)
+	await shot("54-remounted")
+	await flush("remounted")
+	await press("pause")
+	await sleep(0.7)
+	await shot("55-pause")
+	await flush("paused")
+
+
+func bridge() -> void:
+	var lv = g.level
+	var bz: float = lv.bridge_z
+	await start(2, 283)
+	await sleep(0.5)
+	await go_to(0, bz - 14, {"tol": 1.5, "timeout": 30.0})
+	await flush("before bridge")
+	var jumped := [false]
+	await go_to(0, bz + 14, {"gallop": true, "tol": 2.0, "timeout": 12.0, "on_tick": func(s):
+		if not jumped[0] and s.z > bz - 1.75 - 2.4:
+			jumped[0] = true
+			await press("jump")
+			print("    JUMP pressed")})
+	await shot("18-after-bridge")
+	await flush("bridge")

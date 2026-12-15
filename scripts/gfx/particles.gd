@@ -1,4 +1,4 @@
-# A small pooled particle system: dust, straw, feathers, splashes, sparkles.
+# A small pooled particle system: dust, straw, feathers, splashes, spray, sparkles.
 # Use as:  const ParticlesM = preload("res://scripts/gfx/particles.gd")
 #          var particles = ParticlesM.Particles.new();  scene.add_child(particles.mesh)
 extends RefCounted
@@ -225,6 +225,31 @@ class Particles:
 	func splash(x: float, y: float, z: float, amount: int = 10) -> void:
 		_emit(x, y, z, amount, [0xcfeefc, 0x9fd6ef, 0xffffff], 2, 5.5, 0.45, 0, 1, 0,
 			0.06, 0.15, 0.4, 0.8, 13, 0.6, 0.3, false, false)
+
+	## Fine white spray flung up and along (dir_x, dir_z): bow waves, white water, hooves at speed.
+	func spray(x: float, y: float, z: float, amount: int = 6, dir_x: float = 0.0, dir_z: float = 0.0, power: float = 1.0) -> void:
+		_emit(x, y, z, amount, [0xffffff, 0xe4f5fc, 0xc4e8f6], 1.4 * power, 4.2 * power, 0.5, dir_x * 0.7, 1.0, dir_z * 0.7,
+			0.03, 0.085, 0.3, 0.7, 12, 0.9, 0.22, false, false)
+
+	## Something heavy going into the water: a crown of drops flung outwards and a jet straight up.
+	## `strength` is about 0.3 (a hoof) to 1.5 (a knight in full plate).
+	func plunge(x: float, y: float, z: float, strength: float = 1.0) -> void:
+		var s := clampf(strength, 0.2, 2.0)
+		var cols := [0xffffff, 0xd9f1fb, 0xa9dcf1]
+		var spokes := 6 + int(s * 6.0)
+		for i in spokes:
+			var a := TAU * (i + randf() * 0.6) / spokes
+			_emit(x + cos(a) * 0.25 * s, y, z + sin(a) * 0.25 * s, 1 + int(s * 1.6), cols, 2.2 * s + 1.0, 4.2 * s + 2.0, 0.16, cos(a) * 0.55, 1.0, sin(a) * 0.55,
+				0.05, 0.13, 0.45, 0.95, 13, 0.5, 0.1, false, false)
+		_emit(x, y, z, int(8.0 * s), cols, 4.0 * s + 2.0, 7.0 * s + 2.5, 0.12, 0, 1, 0,
+			0.06, 0.15, 0.5, 1.0, 14, 0.5, 0.2 * s, false, false)
+		_emit(x, y + 0.1, z, int(10.0 * s), [0xffffff, 0xeef9fd], 0.8, 2.6, 0.85, 0, 1, 0,
+			0.03, 0.07, 0.5, 1.1, 5, 1.6, 0.5 * s, false, false)
+
+	## Water running off something wet: small drops that simply fall.
+	func drips(x: float, y: float, z: float, amount: int = 1, radius: float = 0.5) -> void:
+		_emit(x, y, z, amount, [0xd9f1fb, 0xa9dcf1, 0xffffff], 0.1, 0.9, 0.35, 0, -1, 0,
+			0.025, 0.05, 0.45, 0.8, 11, 0.3, radius, false, false)
 
 	func straw(x: float, y: float, z: float) -> void:
 		_emit(x, y, z, 70, [0xe6c65c, 0xd4ae45, 0xf0d77a], 2, 8, 0.9, 0, 1, 0,

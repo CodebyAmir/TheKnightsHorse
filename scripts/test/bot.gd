@@ -5,6 +5,8 @@
 # Scenarios: full, river, windmill, misc, bridge, idle
 extends Node
 
+const TerrainM = preload("res://scripts/world/terrain.gd")
+
 var g
 var scenario := "full"
 var out_dir := ""
@@ -52,6 +54,8 @@ func _run() -> void:
 		"bridge": await bridge()
 		"idle": await idle()
 		"boot": await boot()
+		"mouse": await mouse()
+		"strike": await strike()
 		_: print("BOT unknown scenario ", scenario)
 	release()
 	print("BOT audio: loudest peak %.1f dB, average peak level %.1f dB over the run" % [_loud, linear_to_db(maxf(_loud_sum / maxi(_loud_n, 1), 0.000001))])
@@ -147,28 +151,27 @@ static func wrap_pi(a: float) -> float:
 	return atan2(sin(a), cos(a))
 
 
-## Steer toward a point with the movement keys, relative to the camera, like a player would.
+## Steer toward a point the way a player does on the keyboard: the turn keys swing the
+## horse round, and forward walks on once it is roughly facing the right way.
 func steer_keys(s: Dictionary, tx: float, tz: float, gallop: bool) -> Dictionary:
 	var dx: float = tx - s.x
 	var dz: float = tz - s.z
 	var d := maxf(sqrt(dx * dx + dz * dz), 0.0001)
-	var fx := sin(s.cam)
-	var fz := cos(s.cam)
+	var fx := sin(s.yaw)
+	var fz := cos(s.yaw)
 	var fwd := (dx * fx + dz * fz) / d
 	var right := (dx * -fz + dz * fx) / d
 	var want := {}
-	if fwd > 0.38:
+	if fwd > 0.3:
 		want["forward"] = true
-	if fwd < -0.38:
-		want["back"] = true
-	var side := 0.1 if fwd > 0.38 else 0.38  # tap sideways for small corrections, as a player does
+	var side := 0.05 if fwd > 0.3 else 0.0  # leave small errors alone, as a player does
 	if right > side:
 		want["right"] = true
-	if right < -side:
+	elif right < -side:
 		want["left"] = true
-	if want.has("back") and want.size() == 1:
-		want["right"] = true  # straight back means brake; turn round instead
-	if gallop and not s.exhausted and s.stam > 12:
+	elif fwd <= 0.3:
+		want["right"] = true  # dead behind: turn round
+	if gallop and want.has("forward") and not s.exhausted and s.stam > 12:
 		want["gallop"] = true
 	return want
 
@@ -472,25 +475,54 @@ func full() -> void:
 
 
 func river() -> void:
-	# Let him have his swim: straight into the deep pool.
 	var lv = g.level
+	var st = g.story
+	var p = g.player
+	var bz: float = lv.bridge_z
+	# 1. Wade in at the pool and stop in the deep: he fills up, then goes under.
 	await start(2, 262)
 	await follow_road(268)
 	await sleep(1.0)
-	await go_to(lv.deep_pool.x, lv.deep_pool.z, {"tol": 1.5, "timeout": 30.0})
+	var armour0: int = g.armor
+	await go_to(lv.deep_pool.x, lv.deep_pool.z, {"tol": 1.5, "timeout": 30.0, "until": func(q): return p.swimming})
 	release()
-	await sleep(1.5)
-	await shot("30-dunk")
-	await flush("dunk")
+	check("the horse swims in deep water", p.swimming and absf(p.y - (0.85 - 1.2)) < 0.05, "y %.2f water %.2f" % [p.y, p.water])
+	var x0: float = p.x
+	await sleep(2.0)
+	check("the current carries it downstream (+x)", p.x - x0 > 0.4, "drifted %.2f m" % (p.x - x0))
+	check("the sinking bar is filling", st.sink > 0.25 and st.sink < 0.8, "sink %.2f" % st.sink)
+	await shot("30-swimming")
+	await flush("swimming")
+	var t := 0.0
+	while t < 8.0 and g.armor == armour0:
+		await sleep(0.25)
+		t += 0.25
+	check("staying in the deep ends in a dunking", g.armor == armour0 - 1, "after %.1f s more" % t)
 	await sleep(6.0)
 	await shot("31-after-dunk")
 	await flush("after dunk")
-	# Then cross at the ford.
-	await go_to(46, lv.bridge_z - 20, {"tol": 3.0, "timeout": 40.0})
-	var bz: float = lv.bridge_z
+	check("fished out on the near bank, back in the saddle", p.z < TerrainM.river_z(p.x) and g.knight.mounted() and not p.swimming)
+
+	# 2. Swim it properly: straight across, as hard as the horse can go.
+	var gx: float = p.x
+	var s := await go_to(gx + 14.0, TerrainM.river_z(gx + 14.0) + 16.0, {"tol": 2.5, "timeout": 40.0, "gallop": true,
+		"until": func(q): return q.urge != "river" and q.z > TerrainM.river_z(q.x) + 13.5})
+	await sleep(1.0)
+	await shot("32-swam-across")
+	await flush("swam across")
+	check("a hard swim gets him across undunked", g.armor == armour0 - 1 and ("swim" in g.deeds), "armour %d deeds %s" % [g.armor, str(g.deeds)])
+	check("out of the water he stops filling", st.sink < 0.05)
+
+	# 3. And the sensible way: the ford.
+	await start(2, 262)
+	await follow_road(268)
+	armour0 = g.armor
+	await go_to(46, bz - 20, {"tol": 3.0, "timeout": 40.0})
 	await go_to(46, bz + 40, {"tol": 3.0, "timeout": 40.0, "until": func(q): return q.urge != "river" and q.z > bz + 20})
-	await shot("32-ford")
+	await shot("33-ford")
 	await flush("ford")
+	check("the ford is safe", g.armor == armour0 and ("ford" in g.deeds) and st.sink < 0.01)
+	print("RIVER TEST: %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
 
 
 func windmill() -> void:
@@ -568,3 +600,216 @@ func bridge() -> void:
 			print("    JUMP pressed")})
 	await shot("18-after-bridge")
 	await flush("bridge")
+
+
+# ------------------------------------------------------------------ the mouse and the camera
+
+var _fails := 0
+
+
+func check(name: String, ok: bool, detail: String = "") -> void:
+	if not ok:
+		_fails += 1
+	print("    %s %s%s" % ["ok  " if ok else "FAIL", name, ("  (" + detail + ")") if detail != "" else ""])
+
+
+func mouse_button(button: int, down: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = down
+	ev.position = Vector2(800, 450)
+	ev.global_position = ev.position
+	Input.parse_input_event(ev)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func mouse_wheel(notches: int) -> void:
+	for i in absi(notches):
+		await mouse_button(MOUSE_BUTTON_WHEEL_UP if notches < 0 else MOUSE_BUTTON_WHEEL_DOWN, true)
+
+
+func mouse_move(dx: float, dy: float, frames: int = 12) -> void:
+	for i in frames:
+		var ev := InputEventMouseMotion.new()
+		ev.relative = Vector2(dx / frames, dy / frames)
+		ev.screen_relative = ev.relative
+		ev.position = Vector2(800, 450)
+		ev.global_position = ev.position
+		Input.parse_input_event(ev)
+		await get_tree().process_frame
+	# Events are delivered on the following frame.
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+
+func off(a: float, b: float) -> float:
+	return absf(wrap_pi(a - b))
+
+
+## The World of Warcraft-style controls, driven with pretend mouse and key events.
+func mouse() -> void:
+	await start(0, 60)
+	var p = g.player
+	var c = g.cam
+	await sleep(0.5)
+	check("starts behind the horse", off(c.yaw, p.yaw) < 0.05, "off by %.2f" % off(c.yaw, p.yaw))
+
+	# Left drag: the view turns, the horse does not.
+	var yaw0: float = p.yaw
+	var cam0: float = c.yaw
+	var pitch0: float = c.pitch
+	await mouse_button(MOUSE_BUTTON_LEFT, true)
+	await mouse_move(300, 60)
+	check("left drag hides the pointer", Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+	check("left drag turns the view", absf(wrap_pi(c.yaw - cam0) + 300 * 0.0042) < 0.05, "turned %.2f" % wrap_pi(c.yaw - cam0))
+	check("left drag tilts the view", absf(c.pitch - pitch0 - 60 * 0.0042) < 0.03, "tilt %.2f" % (c.pitch - pitch0))
+	check("left drag leaves the horse alone", off(p.yaw, yaw0) < 0.01)
+	await shot("m1-left-drag")
+	await mouse_button(MOUSE_BUTTON_LEFT, false)
+	check("letting go shows the pointer", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	await sleep(1.0)
+	check("standing still, the view stays where it was put", off(c.yaw, cam0 - 300 * 0.0042) < 0.05)
+
+	# Ride on: the view comes round behind.
+	keys({"forward": true})
+	await sleep(2.2)
+	check("riding on, the view swings back behind", off(c.yaw, p.yaw) < 0.12, "off by %.2f" % off(c.yaw, p.yaw))
+	release()
+	await sleep(0.8)
+
+	# Turn keys: horse and view turn together.
+	yaw0 = p.yaw
+	keys({"left": true})
+	await sleep(0.5)
+	release()
+	await sleep(0.3)
+	check("turn key turns the horse on the spot", wrap_pi(p.yaw - yaw0) > 0.8, "turned %.2f" % wrap_pi(p.yaw - yaw0))
+	check("the view turns with it", off(c.yaw, p.yaw) < 0.05, "off by %.2f" % off(c.yaw, p.yaw))
+
+	# Right drag: the horse comes round to face the view.
+	yaw0 = p.yaw
+	await mouse_button(MOUSE_BUTTON_RIGHT, true)
+	await mouse_move(-250, 0)
+	await sleep(0.5)
+	check("right drag steers the horse", absf(wrap_pi(p.yaw - yaw0) - 250 * 0.0042) < 0.08, "turned %.2f" % wrap_pi(p.yaw - yaw0))
+	check("horse faces where the view looks", off(c.yaw, p.yaw) < 0.05)
+	# Sidestep while steering.
+	var before := Vector2(p.x, p.z)
+	keys({"right": true})
+	await sleep(0.9)
+	var moved := Vector2(p.x, p.z) - before
+	var right_dir := Vector2(-cos(p.yaw), sin(p.yaw))
+	check("turn key sidesteps while steering", moved.dot(right_dir) > 1.0 and off(p.yaw, c.yaw) < 0.05, "moved %.2f m right" % moved.dot(right_dir))
+	release()
+	await sleep(0.4)
+	# Both buttons: walk on.
+	await mouse_button(MOUSE_BUTTON_LEFT, true)
+	await sleep(1.2)
+	check("both buttons walk on", p.speed > 3.0, "speed %.1f" % p.speed)
+	await mouse_button(MOUSE_BUTTON_LEFT, false)
+	await mouse_button(MOUSE_BUTTON_RIGHT, false)
+	await sleep(1.0)
+	check("and stop when let go", absf(p.speed) < 0.3, "speed %.1f" % p.speed)
+
+	# Wheel.
+	var d0: float = c.want_dist
+	await mouse_wheel(-3)
+	await sleep(0.6)
+	check("wheel up zooms in", c.want_dist < d0 * 0.75 and absf(c.dist - c.want_dist) < 0.3, "%.1f -> %.1f" % [d0, c.want_dist])
+	await shot("m2-zoomed-in")
+	await mouse_wheel(9)
+	await sleep(0.8)
+	check("wheel down zooms out", c.want_dist > d0 * 1.5, "now %.1f" % c.want_dist)
+	await shot("m3-zoomed-out")
+	await mouse_wheel(40)
+	await sleep(0.3)
+	check("zoom stops at its limit", c.want_dist <= 24.01)
+	await mouse_wheel(-12)
+	await sleep(0.8)
+
+	# Keep going.
+	await press("autorun")
+	await sleep(1.2)
+	check("keep-going key walks on", p.speed > 3.0 and p.autorun)
+	keys({"back": true})
+	await sleep(0.3)
+	check("pulling back cancels it", not p.autorun)
+	await sleep(1.0)
+	release()
+	await sleep(0.5)
+
+	# The camera never sinks into the ground.
+	await mouse_button(MOUSE_BUTTON_LEFT, true)
+	await mouse_move(0, -500)
+	await mouse_button(MOUSE_BUTTON_LEFT, false)
+	await sleep(0.5)
+	var cp: Vector3 = g.gfx.camera.global_position
+	check("looking up from below keeps the camera above ground", cp.y > g.terrain.height(cp.x, cp.z) + 0.3 and c.reach < c.dist - 0.5, "reach %.1f of %.1f" % [c.reach, c.dist])
+	await shot("m4-low")
+	await mouse_button(MOUSE_BUTTON_LEFT, true)
+	await mouse_move(0, 700)
+	await mouse_button(MOUSE_BUTTON_LEFT, false)
+	await sleep(0.5)
+	check("looking down from above", c.pitch > 1.4 and absf(c.reach - c.dist) < 0.2)
+	await shot("m5-high")
+
+	# A menu takes the mouse back.
+	await mouse_button(MOUSE_BUTTON_RIGHT, true)
+	await mouse_move(40, 0)
+	g.pause()
+	await sleep(0.3)
+	check("pausing mid-drag frees the pointer", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not Controls.rmb)
+	await shot("m6-paused")
+	g.resume()
+	await sleep(0.3)
+	print("MOUSE TEST: %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
+
+
+## The kick chooses its own end: facing the gate it is the front hooves.
+func strike() -> void:
+	await start(0)
+	var p = g.player
+	await go_to(0.0, 19.6, {"tol": 0.5, "timeout": 20.0})
+	release()
+	await sleep(0.6)
+	check("facing the gate", cos(p.yaw) > 0.8, "yaw %.2f" % p.yaw)
+	g.debug_shot([p.x + 6.5, p.y + 1.8, p.z + 1.0], [p.x, p.y + 1.5, p.z + 1.0])
+	await sleep(0.2)
+	Input.action_press("kh_kick")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	Input.action_release("kh_kick")
+	await sleep(0.2)
+	check("it is a front strike", p.kick_front and p.horse.action == "strike")
+	await shot("s1-rear")
+	await sleep(0.13)
+	await shot("s2-strike")
+	await sleep(0.6)
+	check("the gate flew open", g.level.gate.open and ("gate" in g.deeds))
+	await shot("s3-open")
+	g.debug_shot(null)
+	# With nothing about, a kick is still a kick.
+	await go_to(0.0, 30.0, {"tol": 1.0, "timeout": 20.0})
+	release()
+	await sleep(0.5)
+	await press("kick")
+	await sleep(0.1)
+	check("nothing near: back hooves", not p.kick_front and p.horse.action == "kick")
+	# A clean jump over the paddock fence earns a little glory.
+	g.debug_start(0)
+	await sleep(2.6)
+	var glory0: int = g.glory
+	await go_to(9.0, 14.0, {"tol": 1.0, "timeout": 20.0})
+	keys({"forward": true, "gallop": true})
+	var t := 0.0
+	while t < 4.0 and p.z < 21.0:
+		await sleep(0.05)
+		t += 0.05
+	await press("jump")
+	await sleep(1.6)
+	release()
+	await sleep(0.5)
+	check("a clean leap over the fence is rewarded", g.stats.leaps >= 1 and g.glory > glory0, "leaps %d glory %d -> %d at z %.1f" % [g.stats.leaps, glory0, g.glory, p.z])
+	print("STRIKE TEST: %s" % ("all passed" if _fails == 0 else "%d FAILED" % _fails))
+

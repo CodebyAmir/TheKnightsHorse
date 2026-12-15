@@ -6,6 +6,13 @@
 #
 # It updates itself at the start of every frame (process_priority -100): there is no
 # update() / end_frame() for anyone to call.
+#
+# The mouse works the way it does in World of Warcraft:
+#   hold LEFT and drag    look around (the horse keeps going where it was going)
+#   hold RIGHT and drag   steer: the horse turns to face where the camera looks
+#   hold BOTH             walk on
+#   wheel                 zoom
+# The pointer hides while dragging and comes back where it was.
 extends Node
 
 const SettingsScript = preload("res://scripts/core/settings.gd")
@@ -14,15 +21,19 @@ const SettingsScript = preload("res://scripts/core/settings.gd")
 # LB buck, LT walk, RT gallop, Start pause.
 const PAD_BUTTON := {
 	"jump": JOY_BUTTON_A, "whinny": JOY_BUTTON_B, "kick": JOY_BUTTON_X, "interact": JOY_BUTTON_Y,
-	"buck": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START,
+	"buck": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START, "autorun": JOY_BUTTON_LEFT_STICK,
 }
 ## The triggers are axes in Godot; they count as pressed past 0.45, like the original.
 const PAD_TRIGGER := {"walk": JOY_AXIS_TRIGGER_LEFT, "gallop": JOY_AXIS_TRIGGER_RIGHT}
 const PAD_LABEL := {
 	"jump": "A", "whinny": "B", "kick": "X", "interact": "Y", "buck": "LB", "walk": "LT", "gallop": "RT", "pause": "Start",
+	"autorun": "L3",
 	"forward": "L-stick", "back": "L-stick", "left": "L-stick", "right": "L-stick",
 }
-const MOUSE_CODES := {"MouseLeft": MOUSE_BUTTON_LEFT, "MouseMiddle": MOUSE_BUTTON_MIDDLE}
+## The left and right buttons belong to the camera; only the middle one can be bound.
+const MOUSE_CODES := {"MouseMiddle": MOUSE_BUTTON_MIDDLE}
+## Pixels the mouse must travel with a button held before it counts as a drag.
+const DRAG_START := 3.0
 const KEY_LABELS := {
 	"Space": "Space", "Shift": "Shift", "Ctrl": "Ctrl", "Alt": "Alt", "Meta": "Win",
 	"Up": "↑", "Down": "↓", "Left": "←", "Right": "→",
@@ -40,11 +51,21 @@ var device := "kb"
 ## True while the game (not a menu) should receive gameplay input.
 ## When false, game actions read as idle (menus are open).
 var gameplay := false
-var move_x := 0.0  # -1 left .. 1 right
+var move_x := 0.0  # -1 left .. 1 right (keys and stick together)
 var move_y := 0.0  # -1 back .. 1 forward
-## Camera look this frame (mouse drag with the right button, or right stick).
+## The same, split by where it came from: keys turn the horse, the stick points it.
+var key_x := 0.0
+var key_y := 0.0
+var stick_x := 0.0
+var stick_y := 0.0
+## Camera look this frame (mouse drag, or right stick), in screen pixels.
 var look_dx := 0.0
 var look_dy := 0.0
+## Mouse buttons held on the game view (not on a menu).
+var lmb := false
+var rmb := false
+## True on the frame the right stick or a mouse drag moved the camera.
+var looking := false
 ## Mouse wheel zoom this frame (+ = zoom out).
 var zoom_delta := 0.0
 
@@ -58,7 +79,10 @@ var _any_queued := false
 var _acc_dx := 0.0
 var _acc_dy := 0.0
 var _acc_zoom := 0.0
-var _dragging := false
+var _mmb := false
+var _drag_px := 0.0
+var _captured := false
+var _cursor_home := Vector2.ZERO
 var _capture = null  # Callable while waiting for a key to bind
 var _device_listeners: Array[Callable] = []
 var _menu_dir := ""
@@ -137,7 +161,28 @@ func _rebuild() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
-		_dragging = false
+		_end_drag()
+
+
+## True while the right button is steering the horse.
+func steering() -> bool:
+	return gameplay and rmb
+
+
+func _held() -> bool:
+	return lmb or rmb or _mmb
+
+
+## Let go of the mouse: buttons up, pointer back where the drag began.
+func _end_drag() -> void:
+	lmb = false
+	rmb = false
+	_mmb = false
+	_drag_px = 0.0
+	if _captured:
+		_captured = false
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		get_viewport().warp_mouse(_cursor_home)
 
 
 func _input(event: InputEvent) -> void:
@@ -145,10 +190,16 @@ func _input(event: InputEvent) -> void:
 		_capture_event(event)
 		return
 	if event is InputEventMouseMotion:
-		if _dragging:
-			# Real screen pixels, like the browser's movementX/Y.
+		if _held():
+			# Real screen pixels, whatever the window is scaled to.
 			_acc_dx += event.screen_relative.x
 			_acc_dy += event.screen_relative.y
+			if not _captured:
+				_drag_px += absf(event.screen_relative.x) + absf(event.screen_relative.y)
+				if _drag_px > DRAG_START:
+					# A real drag: hide the pointer and let the mouse travel for ever.
+					_captured = true
+					Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
@@ -157,8 +208,13 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		if event.pressed:
 			_set_device("kb")
-		elif event.button_index == MOUSE_BUTTON_RIGHT or event.button_index == MOUSE_BUTTON_MIDDLE:
-			_dragging = false
+		else:
+			match event.button_index:
+				MOUSE_BUTTON_LEFT: lmb = false
+				MOUSE_BUTTON_RIGHT: rmb = false
+				MOUSE_BUTTON_MIDDLE: _mmb = false
+			if not _held():
+				_end_drag()
 	elif event is InputEventJoypadButton:
 		if event.pressed:
 			_set_device("pad")
@@ -178,14 +234,21 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
-	match event.button_index:
-		MOUSE_BUTTON_RIGHT:
-			_dragging = true
-		MOUSE_BUTTON_MIDDLE:
-			_dragging = true
+	var b: int = event.button_index
+	if b == MOUSE_BUTTON_LEFT or b == MOUSE_BUTTON_RIGHT or b == MOUSE_BUTTON_MIDDLE:
+		if b != MOUSE_BUTTON_RIGHT:
 			_any_queued = true
-		MOUSE_BUTTON_LEFT:
-			_any_queued = true
+		if not gameplay:
+			return
+		if not _held():
+			_drag_px = 0.0
+			_cursor_home = get_viewport().get_mouse_position()
+		match b:
+			MOUSE_BUTTON_LEFT: lmb = true
+			MOUSE_BUTTON_RIGHT: rmb = true
+			MOUSE_BUTTON_MIDDLE: _mmb = true
+		return
+	match b:
 		MOUSE_BUTTON_WHEEL_DOWN:
 			_acc_zoom += 1.0
 		MOUSE_BUTTON_WHEEL_UP:
@@ -207,12 +270,10 @@ func _capture_event(event: InputEvent) -> void:
 			if code == "":
 				return
 	elif event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			code = "MouseLeft"
-		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+		if event.button_index == MOUSE_BUTTON_MIDDLE:
 			code = "MouseMiddle"
 		else:
-			return  # the right button is for looking around, the wheel for zooming
+			return  # left and right buttons are the camera, the wheel zooms
 		get_viewport().set_input_as_handled()
 		if not event.pressed:
 			return
@@ -308,6 +369,10 @@ func _process(dt: float) -> void:
 			if device != "pad" and pad >= 0 and _pad_holds(pad, id):
 				_set_device("pad")  # triggers are axes: no button event announces them
 
+	# A menu opened in the middle of a drag: give the pointer back.
+	if not gameplay and (_held() or _captured):
+		_end_drag()
+
 	# Look and zoom gathered since the last frame.
 	look_dx = _acc_dx
 	look_dy = _acc_dy
@@ -316,25 +381,32 @@ func _process(dt: float) -> void:
 	_acc_dy = 0.0
 	_acc_zoom = 0.0
 
-	# Movement vector.
-	var mx := 0.0
-	var my := 0.0
-	if Input.is_action_pressed(_names["right"]): mx += 1.0
-	if Input.is_action_pressed(_names["left"]): mx -= 1.0
-	if Input.is_action_pressed(_names["forward"]): my += 1.0
-	if Input.is_action_pressed(_names["back"]): my -= 1.0
+	# Movement: keys (turn and go) and stick (point where you want to go).
+	var kx := 0.0
+	var ky := 0.0
+	if Input.is_action_pressed(_names["right"]): kx += 1.0
+	if Input.is_action_pressed(_names["left"]): kx -= 1.0
+	if Input.is_action_pressed(_names["forward"]): ky += 1.0
+	if Input.is_action_pressed(_names["back"]): ky -= 1.0
+	var sx := 0.0
+	var sy := 0.0
 	if pad >= 0:
-		mx += _pad_axes[0]
-		my -= _pad_axes[1]
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT): mx += 1.0
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT): mx -= 1.0
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP): my += 1.0
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN): my -= 1.0
+		sx += _pad_axes[0]
+		sy -= _pad_axes[1]
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT): sx += 1.0
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT): sx -= 1.0
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP): sy += 1.0
+		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN): sy -= 1.0
 		# Right stick looks around.
 		look_dx += _pad_axes[2] * 900.0 * dt
 		look_dy += _pad_axes[3] * 600.0 * dt
-	move_x = clampf(mx, -1.0, 1.0) if gameplay else 0.0
-	move_y = clampf(my, -1.0, 1.0) if gameplay else 0.0
+	key_x = clampf(kx, -1.0, 1.0) if gameplay else 0.0
+	key_y = clampf(ky, -1.0, 1.0) if gameplay else 0.0
+	stick_x = clampf(sx, -1.0, 1.0) if gameplay else 0.0
+	stick_y = clampf(sy, -1.0, 1.0) if gameplay else 0.0
+	move_x = clampf(kx + sx, -1.0, 1.0) if gameplay else 0.0
+	move_y = clampf(ky + sy, -1.0, 1.0) if gameplay else 0.0
+	looking = gameplay and (look_dx != 0.0 or look_dy != 0.0)
 
 	# Gamepad drives menus too. Godot's focus system makes the first step by itself;
 	# holding the stick or the d-pad then repeats at the original's pace.

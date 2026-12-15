@@ -1,0 +1,23 @@
+# Lower Puddle, west side, second house: slate, two storeys.
+W = 6.0
+D = 6.5
+H = 4.2
+DX = -0.8
+DOORW = 1.0
+WX = 1.5
+W2 = 0
+WX2 = 0
+SYR = 0.9
+SYL = -1.0
+UPPER = 1
+TIMBER = 1
+CHIM = 1
+COURSES = 7
+RT = 0.09
+LIP = 0.05
+BENCH = 0
+LAMP = 1
+LSIDE = -1
+WOODPILE = 1
+BUTT = 0
+#use _house.sculta

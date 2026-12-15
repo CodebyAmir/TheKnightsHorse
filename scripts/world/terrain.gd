@@ -4,6 +4,7 @@ extends RefCounted
 
 const M = preload("res://scripts/core/mathx.gd")
 const B = preload("res://scripts/gfx/build.gd")
+const WaterM = preload("res://scripts/gfx/water.gd")
 
 const BOUNDS := {"min_x": -180.0, "max_x": 180.0, "min_z": -80.0, "max_z": 580.0}
 const CELL := 2.0
@@ -38,6 +39,67 @@ const FLATS := [
 
 static func river_z(x: float) -> float:
 	return 300.0 + 9.0 * sin(x * 0.035) + 4.0 * sin(x * 0.011 + 1.0)
+
+
+# ---------------------------------------------------------------- the river's current
+# The water runs towards +X: past the calm pool (x = -26), under the bridge (x = 0),
+# down a stretch of rapids (x = 13..31) and out over the ford (x = 46).
+# The water shader draws exactly this (see Terrain._build_water).
+
+## Where the white water is: [first x, last x].
+const RAPIDS := [13.0, 31.0]
+## The middle of the calm pool.
+const POOL_X := -26.0
+## Speed of an ordinary stretch in mid-stream, in metres per second.
+const FLOW_REF := 2.0
+
+
+## How much this stretch is rapids (0..1).
+static func river_rapids(x: float) -> float:
+	return M.sstep(RAPIDS[0] - 4.0, RAPIDS[0] + 2.0, x) * (1.0 - M.sstep(RAPIDS[1] - 2.0, RAPIDS[1] + 5.0, x))
+
+
+## How much this stretch is the calm pool (0..1).
+static func river_calm(x: float) -> float:
+	return exp(-((x - POOL_X) / 13.0) * ((x - POOL_X) / 13.0))
+
+
+## How much this stretch is the ford (0..1): the same bump the riverbed is raised by.
+static func river_ford(x: float) -> float:
+	return exp(-((x - FORD_X) / 7.0) * ((x - FORD_X) / 7.0))
+
+
+## Speed of the water in mid-stream at this x, in metres per second:
+## 2 on an ordinary stretch, about 0.55 in the pool, 3.3 in the rapids, 0.9 over the ford.
+static func river_speed(x: float) -> float:
+	var u := lerpf(FLOW_REF, 0.55, river_calm(x))
+	u = lerpf(u, 3.3, river_rapids(x))
+	return lerpf(u, 0.9, river_ford(x))
+
+
+## Half the width of the water at this x: how far from river_z(x) the bank cuts the surface
+## (about 7.7 m; 6.3 m at the ford). Worked out from the shape the channel is carved to.
+static func river_half_width(x: float) -> float:
+	var amp := lerpf(3.0, 1.2, river_ford(x))
+	var s := clampf(1.0 - (RIVER_BANK_Y - WATER_LEVEL) / amp, 0.0, 1.0)
+	# Undo the smoothstep that shapes the bank.
+	var t := 0.5 - sin(asin(1.0 - 2.0 * s) / 3.0)
+	return 3.5 + 6.0 * t
+
+
+## The direction the river runs at this x, as a unit vector (x, z).
+static func river_dir(x: float) -> Vector2:
+	return Vector2(1.0, 9.0 * 0.035 * cos(x * 0.035) + 4.0 * 0.011 * cos(x * 0.011 + 1.0)).normalized()
+
+
+## Velocity of the water at a point, in metres per second, as (x, z). Zero outside the
+## water. Fastest in mid-stream, a quarter of that at the banks.
+static func river_flow(x: float, z: float) -> Vector2:
+	var w := river_half_width(x)
+	var q := absf(z - river_z(x)) / w
+	if q >= 1.0 or x < MIN_X or x > MAX_X:
+		return Vector2.ZERO
+	return river_dir(x) * (river_speed(x) * (0.25 + 0.75 * (1.0 - q * q)))
 
 
 static func _catmull(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
@@ -476,13 +538,33 @@ class Terrain:
 		var half := 15.0
 		var verts := PackedVector3Array()
 		var normals := PackedVector3Array()
+		var uvs := PackedVector2Array()
+		var uv2s := PackedVector2Array()
+		var cols := PackedColorArray()
 		var index := PackedInt32Array()
+		# What the shader needs to know about the current (see shaders/water_core.gdshaderinc):
+		# `phi` counts metres along the river, stretched where the water is slow and squeezed
+		# where it is fast, so a pattern sliding steadily along phi moves at river_speed(x).
+		var phi := 0.0
+		var step := (MAX_X - MIN_X) / along
 		for i in along + 1:
 			var x := lerpf(MIN_X, MAX_X, float(i) / along)
+			if i > 0:
+				# (Finer steps than the mesh, so quick changes of speed are not skipped over.)
+				for k in 6:
+					var xm := x - step + (k + 0.5) * step / 6.0
+					var d := Self_.river_dir(xm)
+					phi += (step / 6.0) / d.x * FLOW_REF / Self_.river_speed(xm)
+			var speed := Self_.river_speed(x)
+			var width := Self_.river_half_width(x)
+			var mask := Color(Self_.river_rapids(x), Self_.river_calm(x), Self_.river_ford(x), 1.0)
 			for j in across + 1:
-				var z := Self_.river_z(x) + lerpf(-half, half, float(j) / across)
-				verts.append(Vector3(x, WATER_LEVEL, z))
+				var off := lerpf(-half, half, float(j) / across)
+				verts.append(Vector3(x, WATER_LEVEL, Self_.river_z(x) + off))
 				normals.append(Vector3.UP)
+				uvs.append(Vector2(phi, off))
+				uv2s.append(Vector2(speed, width))
+				cols.append(mask)
 		for i in along:
 			for j in across:
 				var a := i * (across + 1) + j
@@ -495,17 +577,14 @@ class Terrain:
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = normals
+		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_TEX_UV2] = uv2s
+		arrays[Mesh.ARRAY_COLOR] = cols
 		arrays[Mesh.ARRAY_INDEX] = index
 		var am := ArrayMesh.new()
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		# The ripples (see update) are done by the shader, facet by facet.
-		_water_mat = ShaderMaterial.new()
-		_water_mat.shader = load("res://shaders/water.gdshader")
-		_water_mat.set_shader_parameter("albedo", B.col(0x4ea7cf, 0.8))
-		_water_mat.set_shader_parameter("roughness", 0.18)
-		_water_mat.set_shader_parameter("metallic", 0.05)
-		_water_mat.set_shader_parameter("water_level", WATER_LEVEL)
-		_water_mat.set_shader_parameter("time", 0.0)
+		# Colour, foam, current, mirror: all the shader's work (shaders/water.gdshader).
+		_water_mat = WaterM.surface_material(WATER_LEVEL)
 		var mi := MeshInstance3D.new()
 		mi.rotation_order = EULER_ORDER_XYZ
 		mi.mesh = am
@@ -514,6 +593,6 @@ class Terrain:
 		mi.extra_cull_margin = 0.5
 		return mi
 
-	## Gentle ripples.
+	## Moves the water (the shader does the rest).
 	func update(time: float) -> void:
 		_water_mat.set_shader_parameter("time", time)

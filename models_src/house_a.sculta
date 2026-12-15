@@ -1,0 +1,23 @@
+# Lower Puddle, west side, first house: tiled, one storey.
+W = 7.0
+D = 6.0
+H = 3.4
+DX = 0.9
+DOORW = 1.0
+WX = -1.9
+W2 = 0
+WX2 = 0
+SYR = -0.9
+SYL = 0.8
+UPPER = 0
+TIMBER = 1
+CHIM = 1
+COURSES = 6
+RT = 0.12
+LIP = 0.07
+BENCH = 1
+LAMP = 1
+LSIDE = 1
+WOODPILE = 0
+BUTT = 1
+#use _house.sculta

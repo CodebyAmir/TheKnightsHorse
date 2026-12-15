@@ -1,0 +1,20 @@
+# A clinker rowing boat: bow at -Y (tip 2.15), stern board at +Y 1.3, about 1.05 wide.
+#use _palette.sculta
+def plan(a, b) = [(0.42 * a, 1.3 * b), (-0.42 * a, 1.3 * b), (-0.52 * a, 0.3 * b), (-0.47 * a, -0.7 * b), (-0.3 * a, -1.5 * b), (0, -2.15 * b), (0.3 * a, -1.5 * b), (0.47 * a, -0.7 * b), (0.52 * a, 0.3 * b)]
+floor = wood(extrude2d(plan(0.7, 0.9), 0.04, 0.13))
+strake_1 = wood_light(extrude2d(plan(0.8, 0.93), 0.08, 0.25, holes=[plan(0.66, 0.88)]))
+strake_2 = wood(extrude2d(plan(0.9, 0.965), 0.21, 0.39, holes=[plan(0.77, 0.915)]))
+strake_3 = wood_light(extrude2d(plan(1.0, 1.0), 0.35, 0.52, holes=[plan(0.87, 0.95)]))
+gunwale = wood_dark(extrude2d(plan(1.04, 1.012), 0.5, 0.555, holes=[plan(0.88, 0.955)]))
+keel = wood_dark(union([box(0.07, 2.9, 0.07, at=(0, -0.2, 0.035)), box(0.07, 0.1, 0.72, at=(0, -2.06, 0.34), rot=(-14, 0, 0)), box(0.07, 0.07, 0.5, at=(0, 1.3, 0.3))]))
+thwarts = wood_dark(union([box(0.98, 0.26, 0.045, at=(0, 0.3, 0.37)), box(0.86, 0.24, 0.045, at=(0, -0.85, 0.37)), box(0.84, 0.3, 0.045, at=(0, 1.08, 0.37))]))
+ribs = wood(union([box(0.84 - 0.1 * i * (i - 1), 0.05, 0.05, at=(0, 0.75 - 0.55 * i, 0.15)) for i in range(4)]))
+boards = plank(union([box(0.2, 2.3, 0.025, at=(-0.22 + 0.22 * i, -0.15, 0.19)) for i in range(3)]))
+locks = iron(union([box(0.04, 0.04, 0.12, at=(s * 0.515, 0.02, 0.6)) for s in [-1, 1]] + [box(0.04, 0.04, 0.12, at=(s * 0.515, 0.16, 0.6)) for s in [-1, 1]]))
+# the oars, shipped along the thwarts with their blades aft
+def oar() = union([wood_light(cyl(0.025, 1.7, segs=5, axis=y, at=(0, 0, 0))), wood_light(box(0.14, 0.52, 0.025, at=(0, -1.05, 0))), wood_dark(cyl(0.034, 0.16, segs=5, axis=y, at=(0, 0.3, 0)))])
+oar_a = oar() | rot(0, 0, 185) | move(0.25, -0.25, 0.42)
+oar_b = oar() | rot(0, 0, 174) | move(-0.25, -0.2, 0.42)
+coil = rope(union([torus(0.13, 0.03, segs=8, rings=5, at=(0, -1.25, 0.23)), torus(0.1, 0.03, segs=8, rings=5, at=(0.01, -1.25, 0.28))]))
+painter = rope(tube([(0, -1.25, 0.26), (0, -1.9, 0.5), (0.05, -2.12, 0.56), (0.12, -2.3, 0.2), (0.2, -2.42, -0.2)], r=0.02, segs=6))
+bucket = union([wood(cone(0.1, 0.13, 0.2, segs=7) | move(-0.2, 0.75, 0.3)), iron(cyl(0.125, 0.03, segs=7, at=(-0.2, 0.75, 0.34)))])

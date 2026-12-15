@@ -39,7 +39,12 @@ class Story:
 	var wet_boots := false
 	var used_bridge := false
 	var used_ford := false
-	var deep_t := 0.0
+	## How close Sir Osric is to going under, 0..1 (he fills up while the horse swims).
+	var sink := 0.0
+	## Seconds swum with him aboard on this crossing, and whether he went in.
+	var swam := 0.0
+	var sink_said := 0
+	var told_swim := false
 	var bandits := "wait"
 	var bandit_hint_t := 0.0
 	var bandit_down := 0
@@ -77,7 +82,9 @@ class Story:
 		river = _done(checkpoint, 3)
 		used_bridge = false
 		used_ford = false
-		deep_t = 0.0
+		sink = 0.0
+		swam = 0.0
+		sink_said = 0
 		bandits = _done(checkpoint, 4)
 		bandit_hint_t = 0.0
 		bandit_down = 0
@@ -141,11 +148,11 @@ class Story:
 
 		if hints:
 			if gate_step == "wait" and moved < 4:
-				g.hud.hint("move", "[b]%s[/b] to move. You are the horse. He is just sitting there." % Controls.move_label())
+				g.hud.hint("move", "[b]L-stick[/b] to move. You are the horse. He is just sitting there." if Controls.device == "pad" else "[b]%s[/b] to walk on, [b]%s[/b] and [b]%s[/b] to turn. You are the horse. He is just sitting there." % [Controls.label("forward"), Controls.label("left"), Controls.label("right")])
 			elif not told_look and gate_step == "wait" and moved < 12:
-				g.hud.hint("look", "[b]R-stick[/b] to look around." if Controls.device == "pad" else "Hold the [b]right mouse button[/b] and drag to look around. Scroll to zoom.")
+				g.hud.hint("look", "[b]R-stick[/b] to look around." if Controls.device == "pad" else "Drag with the [b]left mouse button[/b] to look around, or with the [b]right[/b] one to steer. Scroll to zoom.")
 			elif gate_step == "active":
-				g.hud.hint("gate", "The gate is shut. Turn your back to it and [b]%s[/b] to kick it open, or [b]%s[/b] to jump the fence." % [Controls.label("kick"), Controls.label("jump")])
+				g.hud.hint("gate", "The gate is shut. [b]%s[/b] to kick it open, or [b]%s[/b] to jump the fence." % [Controls.label("kick"), Controls.label("jump")])
 			else:
 				g.hud.hint("move", null)
 		if moved >= 12:
@@ -339,21 +346,45 @@ class Story:
 			wet_boots = true
 			g.dialogue.say(LINES.shallows, 1)
 
-		# Deep water with a man in full plate on your back does not end well.
-		if p.water > 1.3 and g.knight.mounted() and not lv.on_bridge(p.x, p.z, p.y):
-			deep_t += dt
-			if deep_t > 0.9 and g.can_be_hurt():
-				deep_t = 0.0
+		# Deep water with a man in full plate on your back: he fills up. Swim for the
+		# bank before he goes under. (Faster in the white water.)
+		if p.swimming and g.knight.mounted() and g.can_be_hurt():
+			var fill: float = 5.2 * Settings.difficulty_tuning().sink_time
+			sink += dt / fill * (1.0 + 0.5 * TerrainM.river_rapids(p.x))
+			swam += dt
+			if not told_swim:
+				told_swim = true
+				g.dialogue.say(LINES.swim_start, 1)
+				if Settings.values.hints:
+					g.hud.hint("swim", "Sir Osric is [b]taking on water[/b]. Swim for the bank before the bar fills: hold [b]%s[/b] to swim harder. The current runs to the ford." % Controls.label("gallop"), 8)
+			if sink > 0.4 and sink_said == 0:
+				sink_said = 1
+				g.dialogue.say(LINES.sink_1, 1)
+			elif sink > 0.75 and sink_said == 1:
+				sink_said = 2
+				g.dialogue.say(LINES.sink_2, 1)
+			if sink >= 1.0:
+				sink = 0.0
+				swam = 0.0
+				sink_said = 0
 				g.deed("dunk")
 				g.dunk(-1 if p.z < rz else 1)
 		else:
-			deep_t = maxf(0.0, deep_t - dt)
+			sink = maxf(0.0, sink - dt / 1.8)
+			if sink <= 0.0:
+				sink_said = 0
 
 		if river == "active" and p.z > rz + 13 and g.knight.mounted():
 			river = "done"
 			if _urge_is("river"):
 				g.end_urge()
-			if used_bridge and not used_ford:
+			if swam > 1.2:
+				# He wanted a heroic swim, and for once he got one.
+				g.deed("swim")
+				g.add_glory(14, "Swam the river in full plate")
+				g.celebrate()
+				g.dialogue.say(LINES.swim_win, 1)
+			elif used_bridge and not used_ford:
 				g.deed("bridge")
 				g.add_glory(10, "Flew across the chasm")
 				g.celebrate()
@@ -400,7 +431,7 @@ class Story:
 			bandit_hint_t = -1000.0
 			if hints:
 				g.dialogue.say(LINES.bandits_hint, 1)
-				g.hud.hint("kick", "Turn your back on a brigand and [b]%s[/b]. Watch for the red [b]![/b] and get out of the way." % Controls.label("kick"), 10)
+				g.hud.hint("kick", "[b]%s[/b] to kick a brigand: front hooves or back, whichever end is nearer. Watch for the red [b]![/b] and get out of the way." % Controls.label("kick"), 10)
 
 		var alive := 0
 		for b in lv.bandits:
@@ -478,7 +509,36 @@ class Story:
 
 	# ------------------------------------------------------------------ player actions
 
-	## Hooves went out behind the horse; what did they hit?
+	## Which end of the horse is nearer something worth kicking: +1 front, -1 back.
+	## With nothing in reach it is the back hooves, as a horse would.
+	func kick_side() -> int:
+		var g = _g
+		var p = g.player
+		var lv = g.level
+		var spots: Array = []
+		for b in lv.bandits:
+			if b.solid():
+				spots.append(Vector2(b.x, b.z))
+		if not lv.gate.open:
+			spots.append(Vector2(clampf(p.x, -3.0, 3.0), 22.0))
+		var bar = lv.barricade
+		if not bar.broken:
+			spots.append(Vector2(clampf(p.x, bar.x - 4.4, bar.x + 4.4), bar.z))
+		var sc = lv.scarecrow
+		if not sc.burst:
+			spots.append(Vector2(sc.x, sc.z))
+		var best := 5.5
+		var side := -1
+		var fwd := Vector2(sin(p.yaw), cos(p.yaw))
+		for s: Vector2 in spots:
+			var to := s - Vector2(p.x, p.z)
+			var d := to.length()
+			if d < best:
+				best = d
+				side = 1 if to.dot(fwd) >= 0.0 else -1
+		return side
+
+	## Hooves went out (in front or behind); what did they hit?
 	func on_kick(x: float, z: float, dx: float, dz: float) -> bool:
 		var g = _g
 		var lv = g.level

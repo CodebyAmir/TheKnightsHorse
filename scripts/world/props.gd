@@ -5,6 +5,7 @@ extends RefCounted
 
 const M = preload("res://scripts/core/mathx.gd")
 const B = preload("res://scripts/gfx/build.gd")
+const Models = preload("res://scripts/gfx/models.gd")
 
 const C := {
 	"wood": 0x8a6238, "wood_dark": 0x6a4a2a, "wood_light": 0xa97c4a, "plank": 0x9b7447,
@@ -150,8 +151,14 @@ static func wheat_stalk() -> ArrayMesh:
 
 # ---------------------------------------------------------------- buildings and furniture
 
-## HouseOpts `o` is a Dictionary: {w, d, h, roof, wall, seed} and optionally chimney (bool), timber (bool).
+## HouseOpts `o` is a Dictionary: {w, d, h, roof, wall, seed} and optionally chimney (bool), timber (bool),
+## model (String: one of the house_*.sculta models, made for exactly this w, d and h, and
+## painted here with this roof and wall colour).
 static func house(gb, o: Dictionary) -> void:
+	if o.has("model"):
+		Models.stamp(gb, o.model, {"wall": o.wall, "roof": o.roof, "roof2": B.shade(o.roof, 0.86),
+			"shutter": 0x5a7a4a if o.roof == C.thatch else 0x4a6a5a})
+		return
 	var rng := M.rng(o.seed)
 	var w: float = o.w
 	var d: float = o.d
@@ -203,61 +210,28 @@ static func _house_window(gb, o: Dictionary, x: float, y: float, z: float, ry: f
 	gb.at(x, y, z, ry, window)
 
 
-## Open-fronted stable with a hay loft.
+## Open-fronted stable with a hay loft (models_src/stable.sculta).
 static func stable(gb) -> void:
-	var w := 7.5
-	var d := 5.0
-	var h := 2.9
-	gb.box(w, h, 0.2, C.plank, 0, h / 2.0, -d / 2.0)
-	gb.box(0.2, h, d, C.plank, -w / 2.0, h / 2.0, 0)
-	gb.box(0.2, h, d, C.plank, w / 2.0, h / 2.0, 0)
-	gb.box(0.16, h, d * 0.9, C.wood_dark, 0, h / 2.0, -0.2)  # stall divider
-	for x in [-w / 2.0, 0.0, w / 2.0]:
-		gb.box(0.26, h + 0.1, 0.26, C.wood_dark, x, h / 2.0, d / 2.0)
-	gb.box(w + 0.3, 0.24, 0.24, C.wood_dark, 0, h, d / 2.0)
-	gb.roof(w + 1.2, 2.2, d + 1.3, C.thatch, 0, h, 0)
-	gb.box(w - 0.4, 0.1, d - 0.4, C.wood_light, 0, h - 0.05, 0)
-	# Hay in the loft and in the stalls.
-	gb.blob(1.0, C.hay, -1.9, h + 0.45, -0.6, 0, 1.5, 0.7, 1.2)
-	gb.blob(0.9, C.hay, 1.7, 0.35, -1.5, 0, 1.4, 0.6, 1.2)
-	gb.blob(0.8, C.hay, -1.8, 0.3, -1.4, 0, 1.4, 0.6, 1.2)
-	# Half doors on the stalls.
-	gb.box(1.5, 1.1, 0.1, C.wood, -2.55, 0.6, d / 2.0 - 0.02)
-	gb.box(1.5, 0.1, 0.12, C.wood_dark, -2.55, 1.15, d / 2.0 - 0.02)
-	# Tack on the wall: a spare bridle and a bucket.
-	gb.cyl(0.2, 0.16, 0.3, C.iron, 3.0, 0.15, 1.6, 8)
-	gb.box(0.05, 0.6, 0.3, C.wood_dark, w / 2.0 - 0.14, 1.6, 0.6)
+	Models.stamp(gb, "stable")
 
 
 static func trough(gb) -> void:
-	gb.box(2.2, 0.5, 0.12, C.wood, 0, 0.42, 0.38)
-	gb.box(2.2, 0.5, 0.12, C.wood, 0, 0.42, -0.38)
-	gb.box(0.12, 0.5, 0.88, C.wood, 1.1, 0.42, 0)
-	gb.box(0.12, 0.5, 0.88, C.wood, -1.1, 0.42, 0)
-	gb.box(2.1, 0.08, 0.7, 0x4ea7cf, 0, 0.56, 0)
-	for x in [-0.9, 0.9]:
-		gb.box(0.16, 0.36, 0.9, C.wood_dark, x, 0.1, 0)
+	Models.stamp(gb, "trough")
 
 
 static func hay_bale(gb, round_: bool = true) -> void:
-	if round_:
-		gb.cyl(0.62, 0.62, 1.0, C.hay, 0, 0.62, 0, 10, 0, 0, PI / 2.0)
-		gb.cyl(0.64, 0.64, 0.06, 0xb89a45, 0.25, 0.62, 0, 10, 0, 0, PI / 2.0)
-		gb.cyl(0.64, 0.64, 0.06, 0xb89a45, -0.25, 0.62, 0, 10, 0, 0, PI / 2.0)
-	else:
-		gb.box(1.1, 0.5, 0.6, C.hay, 0, 0.25, 0)
-		gb.box(1.12, 0.52, 0.05, 0xb89a45, 0, 0.25, 0.15)
-		gb.box(1.12, 0.52, 0.05, 0xb89a45, 0, 0.25, -0.15)
+	Models.stamp(gb, "hay_bale_round" if round_ else "hay_bale_square")
 
 
 static func barrel(gb) -> void:
-	gb.cyl(0.3, 0.3, 0.8, C.wood, 0, 0.4, 0, 9)
-	gb.cyl(0.34, 0.34, 0.3, C.wood_light, 0, 0.4, 0, 9)
-	gb.cyl(0.32, 0.32, 0.05, C.iron, 0, 0.14, 0, 9)
-	gb.cyl(0.32, 0.32, 0.05, C.iron, 0, 0.66, 0, 9)
+	Models.stamp(gb, "barrel")
 
 
 static func crate(gb, s: float = 0.7) -> void:
+	# (The model, models_src/crate.sculta, is 0.7 each way.)
+	if is_equal_approx(s, 0.7) and Models.has("crate"):
+		Models.stamp(gb, "crate")
+		return
 	gb.box(s, s, s, C.wood_light, 0, s / 2.0, 0)
 	gb.box(s + 0.04, 0.08, s + 0.04, C.wood_dark, 0, s - 0.04, 0)
 	gb.box(s + 0.04, 0.08, s + 0.04, C.wood_dark, 0, 0.04, 0)
@@ -265,70 +239,35 @@ static func crate(gb, s: float = 0.7) -> void:
 
 
 static func cart(gb) -> void:
-	gb.box(1.5, 0.12, 2.6, C.plank, 0, 0.85, 0)
-	gb.box(0.1, 0.5, 2.6, C.wood, 0.75, 1.1, 0)
-	gb.box(0.1, 0.5, 2.6, C.wood, -0.75, 1.1, 0)
-	gb.box(1.5, 0.5, 0.1, C.wood, 0, 1.1, -1.3)
-	for x in [0.9, -0.9]:
-		gb.cyl(0.55, 0.55, 0.1, C.wood_dark, x, 0.55, -0.3, 10, 0, 0, PI / 2.0)
-		gb.cyl(0.12, 0.12, 0.16, C.iron, x, 0.55, -0.3, 6, 0, 0, PI / 2.0)
-	gb.box(0.1, 0.1, 1.9, C.wood, 0.5, 0.75, 2.1, 0.2)
-	gb.box(0.1, 0.1, 1.9, C.wood, -0.5, 0.75, 2.1, 0.2)
-	gb.box(0.18, 0.5, 0.18, C.wood_dark, 0, 0.3, 2.7)
+	Models.stamp(gb, "cart")
 
 
 static func well(gb) -> void:
-	gb.cyl(1.1, 1.2, 0.9, C.stone, 0, 0.45, 0, 10)
-	gb.cyl(0.9, 0.9, 0.1, 0x2c3a44, 0, 0.88, 0, 10)
-	gb.cyl(1.2, 1.2, 0.12, C.stone_light, 0, 0.92, 0, 10)
-	gb.cyl(0.9, 0.9, 0.14, 0x2c3a44, 0, 0.93, 0, 10)
-	for x in [1.0, -1.0]:
-		gb.box(0.16, 2.2, 0.16, C.wood_dark, x, 1.9, 0)
-	gb.roof(2.8, 0.9, 1.8, C.tile, 0, 2.95, 0, PI / 2.0)
-	gb.cyl(0.07, 0.07, 2.0, C.wood, 0, 2.5, 0, 6, 0, 0, PI / 2.0)
-	gb.cyl(0.015, 0.015, 1.3, C.wood_light, 0, 1.85, 0, 4)
-	gb.cyl(0.16, 0.13, 0.26, C.wood, 0, 1.2, 0, 7)
+	Models.stamp(gb, "well")
 
 
 static func signpost(gb) -> void:
-	gb.cyl(0.07, 0.09, 2.3, C.wood_dark, 0, 1.15, 0, 6)
-	gb.cone(0.1, 0.15, C.wood_dark, 0, 2.37, 0, 6)
+	Models.stamp(gb, "signpost")
 
 
 ## Stone wayshrine: the checkpoints. The flag is added separately so it can rise.
 static func shrine(gb) -> void:
-	gb.cyl(0.75, 0.85, 0.3, C.stone_dark, 0, 0.15, 0, 8)
-	gb.cyl(0.42, 0.5, 1.5, C.stone, 0, 1.05, 0, 8)
-	gb.box(0.9, 0.16, 0.9, C.stone_light, 0, 1.86, 0)
-	gb.box(0.55, 0.6, 0.55, C.stone, 0, 2.24, 0)
-	gb.roof(0.95, 0.5, 0.95, C.slate, 0, 2.54, 0)
-	gb.box(0.3, 0.36, 0.06, 0x2a2622, 0, 2.2, 0.26)
-	gb.cyl(0.03, 0.03, 2.6, C.wood_dark, 0.6, 2.2, -0.3, 5)
+	Models.stamp(gb, "shrine")
 
 
 static func tent(gb, color: int) -> void:
-	gb.roof(3.2, 2.1, 3.6, color, 0, 0, 0)
-	gb.box(0.08, 2.3, 0.08, C.wood_dark, 0, 1.15, 1.82)
-	gb.box(0.08, 2.3, 0.08, C.wood_dark, 0, 1.15, -1.82)
-	gb.box(0.9, 1.3, 0.04, 0x2a211a, 0, 0.65, 1.81)
+	Models.stamp(gb, "tent", {"canvas": color, "canvas2": B.shade(color, 0.88)})
 
 
 static func market_stall(gb, awning: int) -> void:
-	for x in [-1.2, 1.2]:
-		for z in [-0.7, 0.7]:
-			gb.box(0.1, 2.3, 0.1, C.wood_dark, x, 1.15, z)
-	gb.box(2.6, 0.1, 1.5, C.plank, 0, 0.95, 0)
-	gb.box(2.8, 0.06, 1.9, awning, 0, 2.38, 0.1, 0.22)
-	for i in 5:
-		gb.box(0.28, 0.07, 1.9, 0xf2ead8, -1.12 + i * 0.56, 2.4, 0.1, 0.22)
-	# Wares.
-	for i in 6:
-		gb.blob(0.11, [0xc8412f, 0xe0902c, 0x7fb04f][i % 3], -0.9 + i * 0.36, 1.09, 0.2)
-	gb.cyl(0.25, 0.2, 0.25, C.wood, 0.7, 1.12, -0.3, 8)
-	gb.box(0.5, 0.3, 0.4, C.wood_light, -0.7, 1.15, -0.3)
+	Models.stamp(gb, "market_stall", {"awning0": awning})
 
 
 static func gate_tower(gb, h: float = 8.0) -> void:
+	# (The model, models_src/gate_tower.sculta, is 8.5 high like the towers of Lower Puddle.)
+	if is_equal_approx(h, 8.5) and Models.has("gate_tower"):
+		Models.stamp(gb, "gate_tower")
+		return
 	gb.cyl(2.2, 2.5, h, C.stone, 0, h / 2.0, 0, 8)
 	gb.cyl(2.6, 2.3, 0.8, C.stone_light, 0, h + 0.2, 0, 8)
 	for i in 8:
@@ -341,6 +280,10 @@ static func gate_tower(gb, h: float = 8.0) -> void:
 
 
 static func wall_segment(gb, len_: float, h: float = 5.0) -> void:
+	# (The model, models_src/town_wall.sculta, is 30 long and 7.5 high like Lower Puddle's walls.)
+	if is_equal_approx(len_, 30.0) and is_equal_approx(h, 7.5) and Models.has("town_wall"):
+		Models.stamp(gb, "town_wall")
+		return
 	gb.box(len_, h, 1.3, C.stone, 0, h / 2.0, 0)
 	gb.box(len_, 0.3, 1.7, C.stone_light, 0, h + 0.1, 0)
 	var n := int(floor(len_ / 1.6))
@@ -350,41 +293,104 @@ static func wall_segment(gb, len_: float, h: float = 5.0) -> void:
 
 
 static func campfire(gb) -> void:
-	for i in 8:
-		var a := (float(i) / 8.0) * PI * 2.0
-		gb.blob(0.2, C.stone if i % 2 else C.stone_dark, cos(a) * 0.62, 0.1, sin(a) * 0.62, 0, 1.0, 0.7, 1.0, a)
-	for i in 4:
-		gb.cyl(0.07, 0.08, 0.9, 0x4a3524, 0, 0.2, 0, 5, 1.2, (float(i) / 4.0) * PI * 2.0, 0)
-	gb.blob(0.16, 0x2a211c, 0, 0.06, 0, 0, 2.6, 0.3, 2.6)
+	Models.stamp(gb, "campfire")
 
 
 static func log_seat(gb, len_: float = 2.2) -> void:
+	# (The model, models_src/log_seat.sculta, is 2.2 long.)
+	if is_equal_approx(len_, 2.2) and Models.has("log_seat"):
+		Models.stamp(gb, "log_seat")
+		return
 	gb.cyl(0.26, 0.28, len_, C.trunk, 0, 0.28, 0, 8, 0, 0, PI / 2.0)
 	gb.cyl(0.2, 0.2, 0.02, 0xd9b98a, len_ / 2.0 + 0.005, 0.28, 0, 8, 0, 0, PI / 2.0)
 	gb.cyl(0.2, 0.2, 0.02, 0xd9b98a, -len_ / 2.0 - 0.005, 0.28, 0, 8, 0, 0, PI / 2.0)
 
 
 static func stump(gb) -> void:
-	gb.cyl(0.4, 0.5, 0.5, C.trunk, 0, 0.25, 0, 8)
-	gb.cyl(0.38, 0.38, 0.03, 0xd9b98a, 0, 0.51, 0, 8)
+	Models.stamp(gb, "stump")
 
 
 static func rowboat(gb) -> void:
-	gb.box(1.0, 0.1, 2.6, C.wood, 0, 0.1, 0)
-	gb.box(0.1, 0.45, 2.6, C.wood_light, 0.52, 0.3, 0, 0, 0, -0.2)
-	gb.box(0.1, 0.45, 2.6, C.wood_light, -0.52, 0.3, 0, 0, 0, 0.2)
-	gb.box(1.0, 0.45, 0.1, C.wood_light, 0, 0.3, -1.3)
-	gb.cone(0.56, 0.9, C.wood_light, 0, 0.3, 1.7, 4, PI / 2.0, PI / 4.0)
-	gb.box(0.95, 0.06, 0.3, C.wood_dark, 0, 0.36, -0.3)
-	gb.box(0.06, 0.06, 2.0, C.wood_dark, 0.3, 0.42, 0.2, 0, 0.3)
+	Models.stamp(gb, "rowboat")
+
+
+## The river bridge with the gap in its middle, laid out from the kit of pieces in
+## models_src/bridge.sculta. It runs along Z through x = 0, centred on z = `bz`.
+## `deck` gives the height of the top of the deck at a world z; `k` holds the level's
+## numbers: half (half the length), w (half the width), gap (half the gap), deck_y.
+## The planks draw from `rng` exactly as the plain boxes did before them: the plants
+## and rocks scattered afterwards depend on it.
+static func bridge(gb, rng: M.Rng, bz: float, deck: Callable, k: Dictionary) -> void:
+	var half: float = k.half
+	var w: float = k.w
+	var gap: float = k.gap
+	var deck_y: float = k.deck_y
+	var pick := M.rng(505)
+	var kinds := ["plank_a", "plank_a", "plank_b", "plank_c", "plank_a", "plank_d", "plank_b"]
+
+	# Deck planks, each lying along the slope of the deck under it.
+	var pz := bz - half
+	while pz <= bz + half:
+		var dz := absf(pz - bz)
+		if dz >= gap:
+			var edge := dz < gap + 0.6
+			var sag: float = (0.35 if pz < bz else -0.35) if edge else rng.rr(-0.03, 0.03)
+			var plank_col: int = C.wood_light if rng.f() < 0.3 else C.plank
+			var plank_x := rng.rr(-0.04, 0.04)
+			var plank_ry := rng.rr(-0.03, 0.03)
+			var tilt: float = -atan((deck.call(pz + 0.23) - deck.call(pz - 0.23)) / 0.46)
+			var kind: String = "plank_d" if edge else kinds[int(pick.f() * kinds.size())]
+			# (Half of them lie the other way round, so the same few boards do not look alike.)
+			var flip := pick.f() < 0.5
+			gb.at(plank_x, deck.call(pz) - (0.08 if edge else 0.0), pz, plank_ry + (PI if flip else 0.0),
+				func(): Models.piece(gb, "bridge", kind, {"plank": plank_col}), 1.0, -(sag + tilt) if flip else sag + tilt)
+			if edge:
+				# Beyond the last whole plank: the stubs of one that snapped, hanging from the stringers.
+				var to_gap := 1.0 if pz < bz else -1.0
+				gb.at(0.03, deck.call(pz) - 0.3, pz + to_gap * 0.37, 0.0 if pz < bz else PI, func(): Models.piece(gb, "bridge", "snap_l", {"plank": C.plank}), 1.0, 1.1)
+				gb.at(-0.02, deck.call(pz) - 0.36, pz + to_gap * 0.35, 0.0 if pz < bz else PI, func(): Models.piece(gb, "bridge", "snap_r", {"plank": C.wood_light}), 1.0, 1.3)
+		pz += 0.52
+	# A plank that did not quite fall, hanging over the gap.
+	gb.at(-1.1, deck_y - 0.5, bz - gap - 0.1, 0.1, func(): Models.piece(gb, "bridge", "hang", {"plank": C.wood_light}), 1.0, 1.2, 0.25)
+
+	for end: float in [-1.0, 1.0]:
+		# Three stringers under the planks, in metre lengths that follow the deck.
+		var n := 10
+		var from := gap + 0.3  # (they stop under the last whole plank; the one after it sags)
+		var step := (half - from) / n
+		for i in n:
+			var za := bz + end * (from + i * step)
+			var zb := bz + end * (from + (i + 1) * step)
+			var ya: float = deck.call(za) - 0.1
+			var yb: float = deck.call(zb) - 0.1
+			var pitch := -atan((yb - ya) / (zb - za))
+			for x: float in [-w, 0.0, w]:
+				gb.at(x, (ya + yb) / 2.0, (za + zb) / 2.0, PI if x > 0.0 else 0.0, func(): Models.piece(gb, "bridge", "beam"), 1.0, pitch if x <= 0.0 else -pitch)
+		# Trestles standing in the river.
+		for dz: float in [3.2, 7.0]:
+			var z := bz + end * dz
+			gb.at(0, deck.call(z) - 0.4, z, 0.0 if end < 0.0 else PI, func(): Models.piece(gb, "bridge", "trestle"))
+		# Rail posts just outside the deck, a handrail and a slack rope between them, and
+		# what is left of the rail where the bridge broke.
+		for side: float in [-1.0, 1.0]:
+			var x := side * (w + 0.2)
+			var turn := 0.0 if side > 0.0 else PI
+			var dzs := [2.2, 4.4, 6.6, 8.8, 11.0]
+			for i in dzs.size():
+				var z: float = bz + end * dzs[i]
+				var y: float = deck.call(z)
+				gb.at(x, y, z, turn, func(): Models.piece(gb, "bridge", "post"))
+				if i + 1 < dzs.size():
+					var z2: float = bz + end * dzs[i + 1]
+					var y2: float = deck.call(z2)
+					var up := -atan((y2 - y) / (z2 - z))
+					gb.at(x, (y + y2) / 2.0, (z + z2) / 2.0, 0.0, func(): Models.piece(gb, "bridge", "rail"), 1.0, up)
+			# (The stub's broken end points along the model's +y, which is -Z here.)
+			gb.at(x, deck.call(bz + end * 2.2), bz + end * 2.2, 0.0 if end > 0.0 else PI, func(): Models.piece(gb, "bridge", "rail_stub"))
 
 
 static func lantern_post(gb) -> void:
-	gb.cyl(0.06, 0.08, 2.6, C.wood_dark, 0, 1.3, 0, 6)
-	gb.box(0.7, 0.07, 0.07, C.wood_dark, 0.3, 2.55, 0)
-	gb.box(0.2, 0.28, 0.2, 0xffd27a, 0.6, 2.3, 0)
-	gb.box(0.26, 0.05, 0.26, C.iron, 0.6, 2.46, 0)
-	gb.box(0.26, 0.05, 0.26, C.iron, 0.6, 2.14, 0)
+	Models.stamp(gb, "lantern_post")
 
 
 ## The painted face of a sign board (no lettering): background, wood grain and a border,

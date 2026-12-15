@@ -1,0 +1,23 @@
+# Lower Puddle, west side, third house: thatched, one storey.
+W = 6.5
+D = 5.5
+H = 3.2
+DX = 1.0
+DOORW = 1.0
+WX = -1.6
+W2 = 0
+WX2 = 0
+SYR = 0.7
+SYL = 0.6
+UPPER = 0
+TIMBER = 1
+CHIM = 1
+COURSES = 3
+RT = 0.3
+LIP = 0.12
+BENCH = 1
+LAMP = 0
+LSIDE = 1
+WOODPILE = 0
+BUTT = 1
+#use _house.sculta

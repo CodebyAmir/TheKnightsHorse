@@ -1,0 +1,40 @@
+# The windmill's four lattice sails and their hub. They turn about the origin, in the
+# X-Z plane (the game spins this model about its front-to-back axis); the front is -Y.
+# Sail k points along +Z turned k quarter-turns; its lattice hangs on the +X side.
+# The sweep radius is 5.7: the game's "a sail is coming down" test depends on it.
+def wood(m) = m | mat("wood", color=(0.541, 0.384, 0.220))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def wood_light(m) = m | mat("wood_light", color=(0.663, 0.486, 0.290))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def canvas(m) = m | mat("canvas", color=(0.910, 0.863, 0.753))
+def canvas2(m) = m | mat("canvas_patch", color=(0.82, 0.76, 0.63))
+
+hub = union([
+  wood_dark(cyl(0.44, 0.52, segs=8, axis=y)),
+  iron(cyl(0.47, 0.09, segs=8, axis=y, at=(0, -0.17, 0))),
+  iron(cyl(0.47, 0.09, segs=8, axis=y, at=(0, 0.17, 0))),
+  iron(cone(0.2, 0.08, 0.16, segs=6) | rot(90, 0, 0) | move(0, -0.32, 0))
+])
+
+# Two stocks cross at the hub, one in front of the other.
+stock_a = wood_dark(box(0.2, 0.13, 11.3, at=(0, -0.07, 0)) | bevel(vertical, 0.03))
+stock_b = wood_dark(box(11.3, 0.13, 0.2, at=(0, 0.07, 0)))
+clamps = iron(union([box(0.26, 0.3, 0.07, at=(0, 0, s * 0.62)) for s in [-1, 1]] + [box(0.07, 0.3, 0.26, at=(s * 0.62, 0, 0)) for s in [-1, 1]]))
+
+# One sail, pointing up: bars across, two long laths, a leading board, and the cloth.
+# `reef` is how much of the cloth is rolled away at the tip.
+def lattice() = union(
+  [box(1.34, 0.05, 0.07, at=(0.72, 0.0, 1.32 + i * 0.47)) for i in range(10)]
+  + [box(0.07, 0.07, 4.36, at=(1.36, 0.0, 3.4))]
+  + [box(0.05, 0.06, 4.3, at=(0.72, 0.01, 3.4))])
+def lead() = box(0.34, 0.035, 4.2, at=(-0.26, 0.0, 3.4))
+def cloth(len) = box(1.2, 0.025, len, at=(0.74, -0.04, 1.3 + len / 2))
+def roll(len) = cyl(0.085, 1.26, segs=6, axis=x, at=(0.74, -0.06, 1.3 + len + 0.06))
+
+def quarter(m, k) = m | rot(0, 90 * k, 0)
+
+bars = wood(union([quarter(lattice(), k) for k in range(4)]))
+boards = wood_light(union([quarter(lead(), k) for k in range(4)]))
+cloths = canvas(union([quarter(cloth(4.26), 0), quarter(cloth(3.0), 1), quarter(cloth(4.26), 2), quarter(cloth(2.1), 3)]))
+rolls = canvas2(union([quarter(roll(3.0), 1), quarter(roll(2.1), 3),
+  quarter(box(0.34, 0.02, 0.4, at=(0.5, -0.058, 2.3)), 0), quarter(box(0.3, 0.02, 0.3, at=(1.0, -0.058, 4.6)), 2)]))

@@ -1,0 +1,11 @@
+# A tree stump, 0.5 high: flared roots, a sawn top with its rings, a split, toadstools.
+#use _palette.sculta
+bole = trunk(cone(0.5, 0.4, 0.5, segs=9) | move(0, 0, 0.25)) | cut(cut_wood(box(0.1, 0.5, 0.3, at=(0.1, -0.38, 0.5), rot=(0, 0, 25))))
+roots = trunk(union([box(0.2 - 0.02 * (i % 2), 0.52, 0.17, at=(0, 0.52, 0.09), rot=(-22, 0, 0)) | rot(0, 0, 72 * i + 14) for i in range(5)]))
+top = cut_wood(cyl(0.375, 0.03, segs=9, at=(0, 0, 0.5)))
+ring = mat(cyl(0.24, 0.02, segs=8, at=(0.02, 0.01, 0.512)), "ring", color=(0.74, 0.60, 0.42))
+ring_2 = cut_wood(cyl(0.15, 0.02, segs=7, at=(0.03, 0.02, 0.518)))
+heart = wood(cyl(0.05, 0.02, segs=5, at=(0.04, 0.02, 0.524)))
+bark = wood_dark(union([box(0.07, 0.04, 0.3, at=(0.45 * cos(rad(100 * i + 40)), 0.45 * sin(rad(100 * i + 40)), 0.24), rot=(0, 0, 100 * i + 130)) for i in range(3)]))
+toadstools = union([white(cyl(0.025, 0.14 - 0.03 * i, segs=5, at=(-0.52 - 0.02 * i, -0.2 + 0.13 * i, 0.07))) for i in range(3)] + [red(cone(0.075 - 0.01 * i, 0.02, 0.06, segs=6) | move(-0.52 - 0.02 * i, -0.2 + 0.13 * i, 0.16 - 0.03 * i)) for i in range(3)])
+moss_tufts = moss(union([box(0.3, 0.22, 0.03, at=(-0.14, 0.2, 0.515), rot=(0, 0, 40)), box(0.2, 0.06, 0.16, at=(0.3, 0.36, 0.2), rot=(0, 0, -40))]))

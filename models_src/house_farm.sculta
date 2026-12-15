@@ -1,0 +1,23 @@
+# The farmhouse by the road: thatched, one storey.
+W = 7.0
+D = 6.0
+H = 3.1
+DX = -0.9
+DOORW = 1.0
+WX = 1.9
+W2 = 0
+WX2 = 0
+SYR = 1.0
+SYL = -0.8
+UPPER = 0
+TIMBER = 1
+CHIM = 1
+COURSES = 3
+RT = 0.3
+LIP = 0.12
+BENCH = 1
+LAMP = 0
+LSIDE = -1
+WOODPILE = 1
+BUTT = 1
+#use _house.sculta

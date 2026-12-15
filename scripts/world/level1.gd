@@ -24,7 +24,9 @@ const B = preload("res://scripts/gfx/build.gd")
 const TerrainM = preload("res://scripts/world/terrain.gd")
 const CollidersM = preload("res://scripts/world/colliders.gd")
 const P = preload("res://scripts/world/props.gd")
+const Models = preload("res://scripts/gfx/models.gd")
 const NpcM = preload("res://scripts/actors/npc.gd")
+const RiverM = preload("res://scripts/world/river.gd")
 
 const C = P.C
 const BOUNDS = TerrainM.BOUNDS
@@ -77,12 +79,15 @@ class Level:
 
 	var terrain: TerrainM.Terrain
 	var particles
+	## Rocks, lily pads, cattails, and the rings and wakes a horse makes (scripts/world/river.gd).
+	var river: RiverM.River
 
 	func _init(terrain_, particles_) -> void:
 		terrain = terrain_
 		particles = particles_
 		var t := terrain
 		var gb := B.GeoBuilder.new(11)
+		Models.begin_regions(gb)
 		var rng := M.rng(2024)
 		B.add(group, [t.mesh, t.water])
 
@@ -155,7 +160,7 @@ class Level:
 
 		# ============================================================ 2. the farm
 		_keep(-24, 80, 14)
-		_place_house(gb, -26, 82, PI / 2.0, {"w": 7.0, "d": 6.0, "h": 3.1, "roof": C.thatch, "wall": C.plaster, "seed": 5})
+		_place_house(gb, -26, 82, PI / 2.0, {"w": 7.0, "d": 6.0, "h": 3.1, "roof": C.thatch, "wall": C.plaster, "seed": 5, "model": "house_farm"})
 		_place_house(gb, -17, 68, 0.3, {"w": 3.2, "d": 2.6, "h": 1.5, "roof": C.tile, "wall": C.plank, "seed": 7, "chimney": false, "timber": false})
 		_fence(gb, [[-10.0, 66.0], [-10.0, 72.0]], 1.0)
 		_fence(gb, [[-10.0, 84.0], [-10.0, 92.0], [-20.0, 94.0]], 1.0)
@@ -193,33 +198,18 @@ class Level:
 		_keep(WINDMILL.x, WINDMILL.z, 12)
 		var wy := t.height(WINDMILL.x, WINDMILL.z)
 		gb.at(WINDMILL.x, wy, WINDMILL.z, -PI / 2.0, func():
-			gb.cyl(2.3, 3.2, 7.4, C.plaster, 0, 3.7, 0, 9)
-			gb.cyl(3.3, 3.4, 0.6, C.stone, 0, 0.3, 0, 9)
-			gb.cyl(2.45, 2.45, 0.3, C.wood_dark, 0, 7.5, 0, 9)
-			gb.cone(2.7, 2.4, C.tile_dark, 0, 8.8, 0, 9)
-			gb.box(1.1, 2.0, 0.2, C.wood, 0, 1.3, 3.0)
-			gb.box(1.3, 0.16, 0.24, C.wood_dark, 0, 2.38, 3.0)
-			gb.box(0.6, 0.8, 0.2, 0x33485c, 0, 4.6, 2.62)
-			gb.box(0.7, 0.1, 0.24, C.wood_dark, 0, 5.05, 2.62)
-			gb.cyl(0.22, 0.22, 1.6, C.wood_dark, 0, 6.4, 2.6, 6, PI / 2.0)
+			# The tower is a model (models_src/windmill.sculta); its windshaft comes out
+			# at (0, 6.4, 3.5), which is where the sails turn.
+			Models.stamp(gb, "windmill")
 			# Flour sacks by the door.
-			gb.blob(0.4, C.canvas, 1.6, 0.3, 3.3, 0, 1.0, 0.8, 1.2)
-			gb.blob(0.38, C.canvas, 2.1, 0.28, 2.9, 0, 1.2, 0.8, 1.0))
+			gb.blob(0.4, C.canvas, 2.3, 0.3, 3.6, 0, 1.0, 0.8, 1.2)
+			gb.blob(0.38, C.canvas, 2.85, 0.28, 3.25, 0, 1.2, 0.8, 1.0))
 		colliders.circle(WINDMILL.x, WINDMILL.z, 3.3)
 		windmill_blades.position = Vector3(WINDMILL.x - 3.5, wy + 6.4, WINDMILL.z)
 		windmill_blades.rotation.y = -PI / 2.0
-		if true:
-			var g := B.GeoBuilder.new(41)
-			g.cyl(0.4, 0.4, 0.5, C.wood_dark, 0, 0, 0, 7, PI / 2.0)
-			for i in 4:
-				var sail := func():
-					g.box(0.16, 5.6, 0.12, C.wood_dark, 0, 2.9, 0)
-					g.box(1.25, 4.3, 0.04, C.canvas, 0.72, 3.4, 0.02)
-					for k in 5:
-						g.box(1.3, 0.06, 0.08, C.wood, 0.72, 1.4 + k * 1.0, 0.03)
-					g.box(0.06, 4.3, 0.08, C.wood, 1.35, 3.4, 0.03)
-				g.at(0, 0, 0, 0, sail, 1.0, 0.0, (float(i) / 4.0) * TAU)
-			windmill_blades.add_child(g.mesh())
+		# Hub and four lattice sails (models_src/windmill_sails.sculta): they turn about
+		# this node's Z axis and sweep a radius of 5.7, as blade_low() expects.
+		windmill_blades.add_child(Models.node("windmill_sails", 41))
 		group.add_child(windmill_blades)
 
 		# Wheat field with a scarecrow keeping watch.
@@ -267,35 +257,15 @@ class Level:
 		# ============================================================ 5. the river
 		var bz := bridge_z
 		_keep(0, bz, 14)
-		var pz := bz - BRIDGE_HALF
-		while pz <= bz + BRIDGE_HALF:
-			var dz := absf(pz - bz)
-			if dz >= GAP_HALF:
-				var edge := dz < GAP_HALF + 0.6
-				var sag: float = (0.35 if pz < bz else -0.35) if edge else rng.rr(-0.03, 0.03)
-				var plank_col: int = C.wood_light if rng.f() < 0.3 else C.plank
-				var plank_x := rng.rr(-0.04, 0.04)
-				var plank_ry := rng.rr(-0.03, 0.03)
-				gb.box(BRIDGE_W * 2.0 + 0.2, 0.1, 0.46, plank_col, plank_x, _deck_height(pz) - 0.05 - (0.08 if edge else 0.0), pz, sag, plank_ry)
-			pz += 0.52
-		# A plank that did not quite fall, hanging over the gap.
-		gb.box(1.4, 0.1, 0.46, C.wood_light, -1.1, DECK_Y - 0.5, bz - GAP_HALF - 0.1, 1.2, 0.1, 0.25)
+		# Planks, stringers, trestles and rails: a kit of models laid out by props.gd.
+		# (What can be stood on is decided by _deck_height() and on_bridge() below, and
+		# what stops a horse walking off the side by the "rail" colliders here.)
+		P.bridge(gb, rng, bz, _deck_height, {"half": BRIDGE_HALF, "w": BRIDGE_W, "gap": GAP_HALF, "deck_y": DECK_Y})
 		for side: float in [-1.0, 1.0]:
 			for e: Array in [[bz - BRIDGE_HALF, bz - GAP_HALF - 0.2], [bz + GAP_HALF + 0.2, bz + BRIDGE_HALF]]:
 				var z0: float = e[0]
 				var z1: float = e[1]
-				var zc := (z0 + z1) / 2.0
-				var len_ := z1 - z0
-				gb.box(0.26, 0.3, len_, C.wood_dark, side * BRIDGE_W, DECK_Y - 0.25, zc)
-				gb.box(0.12, 0.12, len_, C.wood, side * (BRIDGE_W + 0.05), DECK_Y + 1.0, zc)
-				gb.box(0.08, 0.08, len_, C.wood, side * (BRIDGE_W + 0.05), DECK_Y + 0.55, zc)
-				var z := z0 + 0.3
-				while z <= z1:
-					gb.box(0.16, 1.2, 0.16, C.wood_dark, side * (BRIDGE_W + 0.05), DECK_Y + 0.5, z)
-					z += 2.2
 				colliders.seg(side * (BRIDGE_W + 0.15), z0, side * (BRIDGE_W + 0.15), z1, 0.18, 99, "rail")
-			for dz: float in [-7.0, -3.2, 3.2, 7.0]:
-				gb.cyl(0.22, 0.26, 4.6, C.wood_dark, side * (BRIDGE_W - 0.1), DECK_Y - 2.5, bz + dz, 6)
 		# Riverbank dressing.
 		gb.at(-11, WATER_LEVEL - 0.12, bz - 7.6, 1.9, func(): P.rowboat(gb))
 		gb.cyl(0.1, 0.12, 1.2, C.wood_dark, -9.4, t.height(-9.4, bz - 9.6) + 0.5, bz - 9.6, 5)
@@ -305,14 +275,15 @@ class Level:
 			var z := TerrainM.river_z(x) + rng.rr(-5.5, 5.5)
 			if absf(x) < 4.0 or absf(x - FORD_X) < 7.0:
 				continue
-			gb.cyl(0.42, 0.42, 0.03, 0x4f9a52 if i % 3 else 0x66ad5c, x, WATER_LEVEL + 0.03, z, 7)
+			# (The lily pads, and the ford's stepping stones below, are made by river.gd now.
+			# The dice are still thrown for them here, so that everything built after this
+			# point keeps the place and the tint it always had.)
+			gb.rng.f()
 			if i % 4 == 0:
-				gb.blob(0.1, 0xf6d7e6, x + 0.1, WATER_LEVEL + 0.1, z)
-		# The ford: flat stones and a helpful sign.
+				gb.rng.f()
+		# The ford: a helpful sign (its stones are in river.gd).
 		for i in 9:
-			var z := TerrainM.river_z(FORD_X) - 7.0 + i * 1.75
-			var x := FORD_X + sin(i * 1.7) * 1.2
-			gb.blob(0.7, C.stone_light if i % 2 else C.stone, x, maxf(t.height(x, z), WATER_LEVEL) - 0.1, z, 0, 1.0, 0.3, 1.0, i)
+			gb.rng.f()
 		_sign(["FORD", "for the sensible"], 38, TerrainM.river_z(38) - 13.0, -0.6, gb, 1.5)
 		_add_apple(47, TerrainM.river_z(47) + 13.0)
 		_add_apple(44.5, TerrainM.river_z(44.5) + 14.5)
@@ -410,21 +381,21 @@ class Level:
 			var wx := x + side * (2.0 + len_ / 2.0)
 			gb.at(wx, minf(t.height(wx - 10.0, gz), t.height(wx + 10.0, gz)) - 1.5, gz, 0, func(): P.wall_segment(gb, len_, 7.5))
 			colliders.seg(x + side * 2.0, gz, x + side * (2.0 + len_), gz, 0.9)
-		gb.box(8.2, 1.3, 1.5, C.stone, VILLAGE.x, t.height(VILLAGE.x, gz) + 7.0, gz)
-		gb.box(8.6, 0.3, 1.9, C.stone_light, VILLAGE.x, t.height(VILLAGE.x, gz) + 7.8, gz)
+		# The gateway between the towers (models_src/gate_arch.sculta): the welcome board hangs on its outer face.
+		gb.at(VILLAGE.x, t.height(VILLAGE.x, gz), gz, 0, func(): Models.stamp(gb, "gate_arch"))
 		var welcome := P.make_sign(["LOWER PUDDLE", "heroes welcome · horses tolerated"], 6.4, 1.5, {"bg": "#8c2f39", "fg": "#f3dfa8", "border": "#e2b84a"})
 		welcome.position = Vector3(VILLAGE.x, t.height(VILLAGE.x, gz) + 5.4, gz - 0.85)
 		welcome.rotation.y = PI
 		group.add_child(welcome)
 
 		var houses := [
-			[-9.0, 487.0, PI / 2.0, {"w": 7.0, "d": 6.0, "h": 3.4, "roof": C.tile, "wall": C.plaster, "seed": 21}],
-			[-11.0, 503.0, PI / 2.0 + 0.15, {"w": 6.0, "d": 6.5, "h": 4.2, "roof": C.slate, "wall": C.plaster_warm, "seed": 22}],
-			[-8.0, 520.0, 2.3, {"w": 6.5, "d": 5.5, "h": 3.2, "roof": C.thatch, "wall": C.plaster, "seed": 23}],
-			[29.0, 487.0, -PI / 2.0, {"w": 6.5, "d": 6.0, "h": 3.6, "roof": C.thatch, "wall": C.plaster_warm, "seed": 24}],
-			[31.0, 503.0, -PI / 2.0 - 0.1, {"w": 7.0, "d": 6.0, "h": 4.4, "roof": C.tile, "wall": C.plaster, "seed": 25}],
-			[28.0, 520.0, -2.3, {"w": 6.0, "d": 5.5, "h": 3.3, "roof": C.slate, "wall": C.plaster, "seed": 26}],
-			[10.0, 530.0, PI, {"w": 9.0, "d": 6.5, "h": 4.8, "roof": C.tile_dark, "wall": C.plaster_warm, "seed": 27}],
+			[-9.0, 487.0, PI / 2.0, {"w": 7.0, "d": 6.0, "h": 3.4, "roof": C.tile, "wall": C.plaster, "seed": 21, "model": "house_a"}],
+			[-11.0, 503.0, PI / 2.0 + 0.15, {"w": 6.0, "d": 6.5, "h": 4.2, "roof": C.slate, "wall": C.plaster_warm, "seed": 22, "model": "house_b"}],
+			[-8.0, 520.0, 2.3, {"w": 6.5, "d": 5.5, "h": 3.2, "roof": C.thatch, "wall": C.plaster, "seed": 23, "model": "house_c"}],
+			[29.0, 487.0, -PI / 2.0, {"w": 6.5, "d": 6.0, "h": 3.6, "roof": C.thatch, "wall": C.plaster_warm, "seed": 24, "model": "house_d"}],
+			[31.0, 503.0, -PI / 2.0 - 0.1, {"w": 7.0, "d": 6.0, "h": 4.4, "roof": C.tile, "wall": C.plaster, "seed": 25, "model": "house_e"}],
+			[28.0, 520.0, -2.3, {"w": 6.0, "d": 5.5, "h": 3.3, "roof": C.slate, "wall": C.plaster, "seed": 26, "model": "house_f"}],
+			[10.0, 530.0, PI, {"w": 9.0, "d": 6.5, "h": 4.8, "roof": C.tile_dark, "wall": C.plaster_warm, "seed": 27, "model": "house_inn"}],
 		]
 		for e: Array in houses:
 			_place_house(gb, e[0], e[1], e[2], e[3])
@@ -475,9 +446,15 @@ class Level:
 			colliders.circle(x, z, 0.35)
 
 		# ============================================================ nature everywhere
-		group.add_child(gb.mesh())
+		# (The models go into meshes of their own, one per stretch of the level, under the baked one.)
+		var baked: MeshInstance3D = gb.mesh()
+		group.add_child(baked)
+		Models.end_regions(baked)
 		_scatter(rng)
 		_wildlife(rng)
+		# (The river's dressing hangs under the water itself, as the models hang under the baked mesh.)
+		river = RiverM.River.new(terrain, particles)
+		terrain.water.add_child(river.group)
 		_apply_quality()
 		Settings.on_change(_apply_quality)
 
@@ -947,6 +924,7 @@ class Level:
 
 	func update(dt: float, time: float) -> void:
 		terrain.update(time)
+		river.update(dt, time)
 		# Windmill turns steadily; it is not trying to hurt anyone.
 		windmill_angle = fmod(windmill_angle + dt * 0.75, TAU)
 		windmill_blades.rotation.z = -windmill_angle

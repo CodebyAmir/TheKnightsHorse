@@ -1,0 +1,23 @@
+# A two-wheeled farm cart: plank bed 1.5 by 2.6, staked sides, a tail board, spoked
+# wheels of 0.55 at x = +-0.9, two shafts sloping to the ground at -Y and a prop leg.
+#use _palette.sculta
+bed = union([mat(box(0.29, 2.6, 0.07, at=(-0.6 + 0.3 * i, 0, 0.875)), "plank" + (i % 2), color=(0.608 + 0.05 * (i % 2), 0.455 + 0.03 * (i % 2), 0.278 + 0.012 * (i % 2))) for i in range(5)])
+bearers = wood_dark(union([box(1.56, 0.1, 0.1, at=(0, -1.1 + 0.733 * i, 0.79)) for i in range(4)] + [box(0.1, 2.5, 0.14, at=(s * 0.42, 0, 0.68)) for s in [-1, 1]]))
+def side(s) = union([wood(box(0.05, 2.6, 0.2, at=(s * (0.74 + 0.035 * i), 0, 1.03 + 0.24 * i), rot=(0, s * 8, 0))) for i in range(2)]
+  + [wood_dark(box(0.07, 0.08, 0.66, at=(s * 0.8, -1.1 + 0.733 * i, 1.12), rot=(0, s * 8, 0))) for i in range(4)])
+sides = union([side(-1), side(1)])
+tail = union([wood(box(1.5, 0.05, 0.2, at=(0, 1.3, 1.03))), wood(box(1.56, 0.05, 0.2, at=(0, 1.3, 1.27))), wood_dark(box(0.07, 0.07, 0.5, at=(-0.4, 1.345, 1.15))), wood_dark(box(0.07, 0.07, 0.5, at=(0.4, 1.345, 1.15)))])
+front = wood(box(1.5, 0.05, 0.2, at=(0, -1.3, 1.03)))
+axle = union([wood_dark(box(1.7, 0.14, 0.14, at=(0, 0.3, 0.58))), iron(cyl(0.04, 2.1, segs=6, axis=x, at=(0, 0.3, 0.55)))])
+# a wheel: felloe, eight spokes, hub, iron cap
+def wheel(wx) = union([wood_dark(pipe(0.55, 0.44, 0.09, segs=12, axis=x, at=(wx, 0.3, 0.55))), iron(pipe(0.572, 0.552, 0.06, segs=12, axis=x, at=(wx, 0.3, 0.55))),
+  wood_light(cyl(0.13, 0.2, segs=8, axis=x, at=(wx, 0.3, 0.55))), iron(cyl(0.06, 0.03, segs=6, axis=x, at=(wx * 1.13, 0.3, 0.55)))]
+  + [wood(box(0.05, 0.278, 0.06, at=(0, 0.279, 0)) | rot(45 * i, 0, 0) | move(wx, 0.3, 0.55)) for i in range(8)])
+wheels = union([wheel(-0.9), wheel(0.9)])
+shafts = wood(union([box(0.09, 1.95, 0.09, at=(s * 0.5, -2.1, 0.74), rot=(11.5, 0, 0)) for s in [-1, 1]] + [box(1.1, 0.07, 0.07, at=(0, -2.75, 0.63))]))
+prop = wood_dark(union([box(0.12, 0.12, 0.6, at=(0, -2.7, 0.3)), box(0.3, 0.2, 0.06, at=(0, -2.7, 0.03))]))
+# the load: two sacks, a hay heap, a pitchfork handle sticking out
+sacks = canvas(union([icosphere(0.3, subdiv=1) | scale(1.0, 0.85, 1.15) | move(-0.35, 0.8, 1.2), icosphere(0.27, subdiv=1) | scale(1.1, 0.9, 0.9) | rot(0, 30, 0) | move(0.3, 0.9, 1.12)]))
+ties = rope(union([cyl(0.07, 0.06, segs=6, at=(-0.35, 0.8, 1.53)), cyl(0.07, 0.06, segs=6, at=(0.42, 0.9, 1.33))]))
+heap = hay(union([icosphere(0.42, subdiv=1) | scale(1.3, 1.5, 0.75) | move(0, -0.45, 1.1), icosphere(0.3, subdiv=1) | scale(1.2, 1.2, 0.8) | move(0.2, -0.1, 1.25)]))
+fork = union([wood_light(cyl(0.022, 1.5, segs=5, at=(-0.35, -0.5, 1.6), rot=(-28, 12, 0))), iron(box(0.2, 0.03, 0.03, at=(-0.2, -0.83, 0.98)))])

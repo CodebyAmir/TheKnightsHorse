@@ -1,0 +1,27 @@
+# A stone wayshrine, the game's checkpoint: two steps, an eight-sided shaft with a horseshoe
+# on it, a little house with a niche (the game puts the lamp at (0, -0.3, 2.2)) under a
+# slate roof, and the flag pole at (0.6, 0.3) which must stay clear on its +X side.
+#use _palette.sculta
+step_1 = stone_dark(cyl(0.88, 0.16, segs=8, at=(0, 0, 0.08)) | rot(0, 0, 22.5))
+step_2 = stone(cyl(0.72, 0.16, segs=8, at=(0, 0, 0.23)) | rot(0, 0, 22.5))
+foot = stone_light(cyl(0.58, 0.12, segs=8, at=(0, 0, 0.37)) | rot(0, 0, 22.5))
+shaft = stone(cone(0.5, 0.42, 1.36, segs=8) | move(0, 0, 1.1) | rot(0, 0, 22.5)) | cut(mat(box(0.3, 0.1, 0.5, at=(0, -0.46, 1.15)), "reveal", color=(0.45, 0.44, 0.41)))
+band = stone_light(cyl(0.475, 0.09, segs=8, at=(0, 0, 1.52)) | rot(0, 0, 22.5))
+shoe = gold(arc_tube(center=(0, -0.425, 1.14), rx=0.085, rz=0.11, start=-45, end=225, r=0.022))
+capital = union([stone(box(0.74, 0.74, 0.1, at=(0, 0, 1.8))), stone_light(box(0.94, 0.94, 0.14, at=(0, 0, 1.9)) | bevel(vertical, 0.05))])
+house = stone(box(0.6, 0.6, 0.6, at=(0, 0, 2.27))) | cut(mat(box(0.36, 0.44, 0.42, at=(0, -0.3, 2.2)), "soot", color=(0.165, 0.149, 0.133)))
+trim = stone_light(union([box(0.48, 0.07, 0.06, at=(0, -0.32, 2.45)), box(0.5, 0.12, 0.05, at=(0, -0.33, 1.985)), box(0.05, 0.05, 0.42, at=(-0.215, -0.315, 2.2)), box(0.05, 0.05, 0.42, at=(0.215, -0.315, 2.2))]))
+def slope(s) = union([mat(box(0.42, 1.06 - 0.04 * i, 0.05, at=(s * (0.42 - 0.26 * i), 0, 2.68 + 0.27 * i), rot=(0, s * 44, 0)), "slate" + i, color=(0.373 - 0.04 * i, 0.420 - 0.045 * i, 0.471 - 0.05 * i)) for i in range(2)])
+roof = union([slope(-1), slope(1)])
+gables = stone(union([extrude2d([(-0.4, 0), (0.4, 0), (0, 0.4)], -0.04, 0.04) | rot(90, 0, 0) | move(0, s * 0.27, 2.57) for s in [-1, 1]]))
+ridge = stone_dark(box(0.09, 1.12, 0.07, at=(0, 0, 3.07)))
+finial = gold(icosphere(0.055, subdiv=0) | move(0, -0.5, 3.15))
+# the pole the pennant runs up
+pole = union([wood_dark(cyl(0.032, 3.36, segs=5, at=(0.6, 0.3, 1.82))), gold(icosphere(0.06, subdiv=0) | move(0.6, 0.3, 3.54)), stone_dark(box(0.2, 0.2, 0.2, at=(0.6, 0.3, 0.24))),
+  iron(box(0.24, 0.03, 0.04, at=(0.5, 0.25, 0.8), rot=(0, 0, 27)))])
+# offerings on the step: candles, a bowl of apples, flowers
+candles = union([white(cyl(0.03, 0.14 - 0.04 * i, segs=5, at=(-0.32 + 0.09 * i, -0.56, 0.38 - 0.02 * i))) for i in range(3)] + [lamp(box(0.02, 0.02, 0.04, at=(-0.32 + 0.09 * i, -0.56, 0.47 - 0.04 * i))) for i in range(3)])
+bowl = union([mat(cone(0.08, 0.13, 0.08, segs=7) | move(0.3, -0.58, 0.35), "clay", color=(0.71, 0.40, 0.28)), red(icosphere(0.055, subdiv=0) | move(0.27, -0.58, 0.41)), red(icosphere(0.055, subdiv=0) | move(0.35, -0.56, 0.41))])
+flowers = union([leaf(box(0.02, 0.02, 0.2, at=(-0.62 + 0.07 * i, -0.4 + 0.05 * i, 0.26), rot=(12 * i - 12, 0, 0))) for i in range(3)]
+  + [mat(icosphere(0.045, subdiv=0) | move(-0.62 + 0.07 * i, -0.42 + 0.07 * i, 0.38), "petal" + i, color=(0.95, 0.85 - 0.25 * i, 0.35 + 0.2 * i)) for i in range(3)])
+moss_tufts = moss(union([box(0.4, 0.3, 0.03, at=(-0.35, 0.5, 0.165), rot=(0, 0, 30)), box(0.24, 0.05, 0.2, at=(0.2, 0.44, 0.75), rot=(0, 0, 22.5)), box(0.3, 0.2, 0.03, at=(0.3, 0.2, 1.98))]))

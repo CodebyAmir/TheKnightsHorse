@@ -1,0 +1,168 @@
+# The windmill: Sir Osric's "giant". Tower only; the sails are windmill_sails.sculta.
+# Front (door, windshaft) faces -Y. The sails turn about the point (0, -3.5, 6.4) and
+# sweep a circle of radius 5.7 there, so nothing in front may rise above 0.7 beyond y = -3.3.
+SEG = 10
+R0 = 3.2
+R1 = 2.5
+H = 5.7
+CA = cos(pi / SEG)
+SLOPE = (R0 - R1) / H
+LEAN = -deg(atan(SLOPE * CA))
+def ap(z) = (R0 - SLOPE * z) * CA
+
+# Put something built flat on a wall (wall plane y = 0, outside towards -y) on face k at height z.
+def onwall(m, z, k) = m | rot(LEAN, 0, 0) | move(0, -ap(z), z) | rot(0, 0, 36 * k)
+
+def plaster(m) = m | mat("plaster", color=(0.918, 0.875, 0.776))
+def reveal(m) = m | mat("reveal", color=(0.62, 0.57, 0.48))
+def stone(m) = m | mat("stone", color=(0.663, 0.647, 0.604))
+def stone_dark(m) = m | mat("stone_dark", color=(0.525, 0.514, 0.478))
+def stone_light(m) = m | mat("stone_light", color=(0.769, 0.753, 0.702))
+def wood(m) = m | mat("wood", color=(0.541, 0.384, 0.220))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def wood_light(m) = m | mat("wood_light", color=(0.663, 0.486, 0.290))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def glass(m) = m | mat("glass", color=(0.13, 0.17, 0.22))
+def shutter(m) = m | mat("shutter", color=(0.353, 0.478, 0.290))
+
+# ---- openings (cut first, so the pockets are real)
+_door_hole = reveal(box(1.16, 0.8, 2.15, at=(0, 0.14, 0)))
+_win_hole = reveal(box(0.62, 0.7, 0.92, at=(0, 0.11, 0)))
+_slit_hole = reveal(box(0.3, 0.7, 0.8, at=(0, 0.11, 0)))
+
+tower = plaster(cone(R0, R1, H, segs=SEG, z0=0))
+  | cut(onwall(_door_hole, 1.72, 0))
+  | cut(onwall(_win_hole, 4.3, 0))
+  | cut(onwall(_win_hole, 3.2, 3))
+  | cut(onwall(_win_hole, 3.6, 7))
+  | cut(onwall(_slit_hole, 2.4, 5))
+  | cut(onwall(_slit_hole, 4.6, 2))
+  | cut(onwall(_slit_hole, 4.4, 8))
+
+# ---- the door: four planks, strap hinges, a ring, stone jambs, a timber lintel and a little hood
+_door = union([
+  wood(box(0.27, 0.06, 2.13, at=(-0.425, 0.2, 0))),
+  wood_light(box(0.27, 0.06, 2.13, at=(-0.142, 0.2, 0))),
+  wood(box(0.27, 0.06, 2.13, at=(0.142, 0.2, 0))),
+  wood(box(0.27, 0.06, 2.13, at=(0.425, 0.2, 0))),
+  iron(box(0.78, 0.03, 0.08, at=(-0.17, 0.155, 0.7))),
+  iron(box(0.78, 0.03, 0.08, at=(-0.17, 0.155, -0.7))),
+  iron(box(0.1, 0.03, 0.16, at=(0.38, 0.155, 0.02))),
+  iron(torus(0.085, 0.022, segs=8, rings=4, at=(0.38, 0.13, -0.06), rot=(90, 0, 0)))
+])
+_jambs = union([stone(box(0.3 + 0.1 * ((i // 2) % 2), 0.2, 0.4, at=((2 * (i % 2) - 1) * (0.73 + 0.05 * ((i // 2) % 2)), -0.02, -0.86 + (i // 2) * 0.43))) for i in range(10)])
+_lintel = wood_dark(box(1.86, 0.24, 0.24, at=(0, -0.02, 1.2)))
+_hood = union([
+  wood(box(2.0, 0.56, 0.06, at=(0, -0.26, 1.62), rot=(-24, 0, 0))),
+  wood_dark(box(0.09, 0.09, 0.56, at=(-0.84, -0.2, 1.4), rot=(-52, 0, 0))),
+  wood_dark(box(0.09, 0.09, 0.56, at=(0.84, -0.2, 1.4), rot=(-52, 0, 0)))
+])
+door = onwall(union([_door, _jambs, _lintel, _hood]), 1.72, 0)
+
+# ---- windows: dark pane deep in the pocket, glazing bars, sill, lintel, shutters
+_window = union([
+  glass(box(0.66, 0.04, 0.96, at=(0, 0.25, 0))),
+  wood_dark(box(0.05, 0.05, 0.92, at=(0, 0.2, 0))),
+  wood_dark(box(0.62, 0.05, 0.05, at=(0, 0.2, 0.08))),
+  stone_light(box(0.9, 0.34, 0.1, at=(0, -0.03, -0.51))),
+  wood_dark(box(0.88, 0.2, 0.15, at=(0, 0.0, 0.535))),
+  shutter(box(0.3, 0.05, 0.9, at=(-0.475, -0.03, 0))),
+  shutter(box(0.3, 0.05, 0.9, at=(0.49, -0.07, 0), rot=(0, 0, 16))),
+  wood_dark(box(0.3, 0.02, 0.06, at=(-0.475, -0.06, 0.3))),
+  wood_dark(box(0.3, 0.02, 0.06, at=(-0.475, -0.06, -0.3)))
+])
+windows = union([onwall(_window, 4.3, 0), onwall(_window, 3.2, 3), onwall(_window, 3.6, 7)])
+
+_slit = union([
+  glass(box(0.34, 0.04, 0.84, at=(0, 0.25, 0))),
+  stone_light(box(0.5, 0.3, 0.09, at=(0, -0.02, -0.445))),
+  stone_light(box(0.5, 0.24, 0.12, at=(0, 0.0, 0.46)))
+])
+slits = union([onwall(_slit, 2.4, 5), onwall(_slit, 4.6, 2), onwall(_slit, 4.4, 8)])
+
+# ---- stonework showing where the plaster has come away
+def course(n, w, z, x0, k) = [box(w - 0.03, 0.2, 0.2, at=(x0 + i * w, 0.04, z)) for i in range(n)]
+_patch_a = union(course(3, 0.42, 0, -0.5, 0) + course(2, 0.46, 0.23, -0.2, 0) + course(3, 0.4, -0.23, -0.72, 0) + course(1, 0.5, 0.46, 0.0, 0))
+_patch_b = union(course(2, 0.44, 0, -0.3, 0) + course(3, 0.4, 0.23, -0.6, 0) + course(1, 0.46, -0.23, -0.1, 0))
+masonry = stone(union([onwall(_patch_a, 1.25, 1), onwall(_patch_b, 3.7, 9), onwall(_patch_a, 2.5, 4), onwall(_patch_b, 1.2, 6), onwall(_patch_b, 1.5, 3), onwall(_patch_a, 1.6, 8)]))
+
+# ---- stone plinth: a core with two courses of dressed blocks standing proud of it, and two steps
+PA = 3.42 * CA
+def onplinth(m, k) = m | move(0, -PA, 0) | rot(0, 0, 36 * k)
+plinth = stone_dark(revolve([(3.42, -0.7), (3.42, 0.44), (3.3, 0.72), (3.0, 0.72)], segs=SEG))
+_blocks = union([
+  box(0.98, 0.16, 0.5, at=(-0.52, 0, 0.16)) | bevel(vertical, 0.03),
+  box(0.98, 0.16, 0.5, at=(0.52, 0, 0.16)) | bevel(vertical, 0.03),
+  box(1.36, 0.16, 0.54, at=(0, 0, -0.4)) | bevel(vertical, 0.03),
+  box(0.3, 0.16, 0.54, at=(-0.87, 0, -0.4)),
+  box(0.3, 0.16, 0.54, at=(0.87, 0, -0.4))
+])
+blocks_a = stone(union([onplinth(_blocks, 2 * i) for i in range(5)]))
+_blocks_b = union([
+  box(0.98, 0.16, 0.5, at=(-0.52, 0, -0.4)) | bevel(vertical, 0.03),
+  box(0.98, 0.16, 0.5, at=(0.52, 0, -0.4)) | bevel(vertical, 0.03),
+  box(1.36, 0.16, 0.54, at=(0, 0, 0.16)) | bevel(vertical, 0.03),
+  box(0.3, 0.16, 0.54, at=(-0.87, 0, 0.16)),
+  box(0.3, 0.16, 0.54, at=(0.87, 0, 0.16))
+])
+blocks_b = stone_light(union([onplinth(_blocks_b, 2 * i + 1) for i in range(5)]))
+step_low = stone(box(2.3, 0.6, 0.94, at=(0, -3.86, -0.23)) | bevel(vertical, 0.05))
+step_high = stone_light(box(1.8, 0.5, 1.18, at=(0, -3.45, -0.11)) | bevel(vertical, 0.05))
+
+# ---- round the back: a loading hatch under a hoist beam, with a sack on the rope
+_hatch_hole = reveal(box(0.8, 0.7, 1.0, at=(0, 0.11, 0)))
+tower = tower | cut(onwall(_hatch_hole, 4.55, 5))
+hatch = onwall(union([
+  wood(box(0.38, 0.05, 0.98, at=(-0.2, 0.2, 0))),
+  wood_light(box(0.38, 0.05, 0.98, at=(0.2, 0.2, 0))),
+  iron(box(0.7, 0.03, 0.07, at=(0, 0.165, 0.3))),
+  iron(box(0.7, 0.03, 0.07, at=(0, 0.165, -0.3))),
+  wood_dark(box(1.04, 0.22, 0.14, at=(0, 0.0, 0.57))),
+  stone_light(box(1.0, 0.32, 0.1, at=(0, -0.02, -0.55)))
+]), 4.55, 5)
+hoist = union([
+  wood_dark(box(0.16, 1.5, 0.18, at=(0, 2.9, 5.36))),
+  wood_dark(box(0.1, 0.1, 0.8, at=(0, 3.02, 5.02), rot=(-50, 0, 0))),
+  iron(cyl(0.1, 0.07, segs=6, axis=x, at=(0, 3.45, 5.2))),
+  mat(cyl(0.018, 1.3, segs=4, at=(0, 3.45, 4.5)), "rope", color=(0.72, 0.62, 0.42)),
+  mat(icosphere(0.34, subdiv=1) | scale(0.85, 0.85, 1.15) | move(0, 3.45, 3.62), "canvas", color=(0.910, 0.863, 0.753))
+])
+band = wood_dark(pipe(2.62, 2.3, 0.2, segs=SEG) | move(0, 0, 5.36))
+
+# ---- the cap: a timber curb, rafter ends, four courses of tiles, the hood the windshaft leaves by
+curb = wood_dark(cyl(2.68, 0.34, segs=SEG, z0=5.5))
+rafters = wood(union([box(0.16, 0.36, 0.14, at=(2.76 * cos(rad(18 * i + 9)), 2.76 * sin(rad(18 * i + 9)), 5.88), rot=(0, 0, 18 * i + 99)) for i in range(20)]))
+def tiles(m) = m | mat("tile_dark", color=(0.561, 0.263, 0.200))
+def tiles2(m) = m | mat("tile", color=(0.640, 0.300, 0.215))
+cap_1 = tiles(revolve([(3.02, 5.9), (2.66, 6.72), (0, 6.72)], segs=SEG) | move(0, 0, 0.04))
+cap_2 = tiles2(revolve([(2.78, 6.66), (2.3, 7.52), (0, 7.52)], segs=SEG))
+cap_3 = tiles(revolve([(2.42, 7.46), (1.82, 8.3), (0, 8.3)], segs=SEG))
+cap_4 = tiles2(revolve([(1.94, 8.24), (1.18, 9.0), (0, 9.0)], segs=SEG))
+cap_5 = tiles(revolve([(1.3, 8.94), (0.5, 9.6), (0, 9.95)], segs=SEG))
+finial = union([
+  iron(cyl(0.035, 1.3, segs=5, z0=9.8)),
+  mat(sphere(0.13, segs=6, rings=4, at=(0, 0, 9.98)), "gold", color=(0.886, 0.722, 0.290)),
+  iron(box(0.9, 0.03, 0.05, at=(0, 0, 10.72))),
+  iron(extrude2d([(0, -0.16), (0.3, 0), (0, 0.16)], -0.015, 0.015) | rot(90, 0, 0) | move(0.45, 0, 10.72)),
+  iron(extrude2d([(0, -0.2), (-0.34, -0.2), (-0.22, 0), (-0.34, 0.2), (0, 0.2)], -0.015, 0.015) | rot(90, 0, 0) | move(-0.42, 0, 10.72))
+])
+
+nose = union([
+  wood(box(1.3, 1.3, 0.96, at=(0, -2.5, 6.4))),
+  wood_dark(box(1.42, 0.08, 0.1, at=(0, -3.17, 5.95))),
+  wood_dark(box(0.1, 0.08, 0.96, at=(-0.62, -3.17, 6.4))),
+  wood_dark(box(0.1, 0.08, 0.96, at=(0.62, -3.17, 6.4)))
+])
+nose_roof = tiles2(extrude2d([(-0.86, 0), (0, 0.52), (0.86, 0)], 1.9, 3.3) | rot(90, 0, 0) | move(0, 0, 6.86))
+shaft = union([
+  wood_dark(cyl(0.2, 0.36, segs=8, axis=y, at=(0, -3.3, 6.4))),
+  iron(cyl(0.3, 0.07, segs=8, axis=y, at=(0, -3.18, 6.4)))
+])
+
+# ---- a lantern by the door
+lantern = onwall(union([
+  iron(box(0.05, 0.36, 0.05, at=(0, -0.16, 0.2))),
+  iron(box(0.2, 0.2, 0.04, at=(0, -0.26, 0.1))),
+  mat(box(0.16, 0.16, 0.2, at=(0, -0.26, -0.02)), "lamp", color=(1.0, 0.824, 0.478)),
+  iron(box(0.2, 0.2, 0.04, at=(0, -0.26, -0.14)))
+]), 2.25, 1) | rot(0, 0, -12)

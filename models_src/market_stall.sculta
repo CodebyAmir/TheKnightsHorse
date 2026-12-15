@@ -1,0 +1,31 @@
+# A market stall: a table of planks under a striped awning, crates of fruit, a barrel
+# out in front with apples on it. The customer's side is -Y. The game repaints "awning".
+# Its collider is a circle of 1.4; the table top is 1.0 high.
+#use _palette.sculta
+def awning(m) = m | mat("awning", color=(0.784, 0.255, 0.184))
+posts = wood_dark(union([box(0.1, 0.1, 2.35 + 0.15 * s, at=(1.2, 0.7 * s, 1.175 + 0.075 * s)) for s in [-1, 1]] + [box(0.1, 0.1, 2.35 + 0.15 * s, at=(-1.2, 0.7 * s, 1.175 + 0.075 * s)) for s in [-1, 1]]))
+table = union([mat(box(2.6, 0.29, 0.07, at=(0, -0.6 + 0.3 * i, 0.965)), "plank" + (i % 2), color=(0.608 + 0.05 * (i % 2), 0.455 + 0.03 * (i % 2), 0.278 + 0.012 * (i % 2))) for i in range(5)])
+frame = wood_dark(union([box(2.5, 0.07, 0.12, at=(0, -0.7, 0.87)), box(2.5, 0.07, 0.12, at=(0, 0.7, 0.87)), box(0.07, 1.4, 0.12, at=(-1.2, 0, 0.87)), box(0.07, 1.4, 0.12, at=(1.2, 0, 0.87)),
+  box(2.5, 0.06, 0.08, at=(0, 0.7, 0.3)), box(0.06, 1.4, 0.08, at=(-1.2, 0, 0.3)), box(0.06, 1.4, 0.08, at=(1.2, 0, 0.3)),
+  box(2.6, 0.07, 0.08, at=(0, -0.7, 2.14)), box(2.6, 0.07, 0.08, at=(0, 0.7, 2.44)), box(0.07, 1.5, 0.08, at=(-1.2, 0, 2.29), rot=(12.5, 0, 0)), box(0.07, 1.5, 0.08, at=(1.2, 0, 2.29), rot=(12.5, 0, 0))]))
+# the awning: seven stripes of cloth, and a scalloped edge hanging down the front
+cover = union([mat(box(0.4, 2.0, 0.035, at=(-1.2 + 0.4 * i, -0.08, 2.34), rot=(12.5, 0, 0)), "awning" + (i % 2) * 2, color=(0.784 + 0.165 * (i % 2), 0.255 + 0.663 * (i % 2), 0.184 + 0.663 * (i % 2))) for i in range(7)])
+valance = union([mat(extrude2d([(-0.2, 0), (0.2, 0), (0.2, -0.16), (0, -0.3), (-0.2, -0.16)], -0.015, 0.015) | rot(90, 0, 0) | move(-1.2 + 0.4 * i, -1.06, 2.115), "awning" + (i % 2) * 2, color=(0.784 + 0.165 * (i % 2), 0.255 + 0.663 * (i % 2), 0.184 + 0.663 * (i % 2))) for i in range(7)])
+# wares: two crates tilted towards the customer, a basket, a sack
+def crate(x, y) = union([wood_light(box(0.62, 0.46, 0.05, at=(x, y, 1.03))), wood(box(0.62, 0.04, 0.2, at=(x, y - 0.23, 1.1))), wood(box(0.62, 0.04, 0.2, at=(x, y + 0.23, 1.1))), wood(box(0.04, 0.46, 0.2, at=(x - 0.31, y, 1.1))), wood(box(0.04, 0.46, 0.2, at=(x + 0.31, y, 1.1)))])
+crates = union([crate(-0.8, -0.3), crate(-0.05, -0.3)])
+apples = red(union([icosphere(0.085, subdiv=0) | move(-1.0 + 0.19 * (i % 3) + 0.05 * (i // 3), -0.42 + 0.17 * (i // 3), 1.15 + 0.06 * ((i + 1) % 2)) for i in range(8)]))
+oranges = orange(union([icosphere(0.085, subdiv=0) | move(-0.26 + 0.2 * (i % 3), -0.42 + 0.18 * (i // 3), 1.15 + 0.05 * (i % 2)) for i in range(5)]))
+pears = green(union([icosphere(0.08, subdiv=0) | move(-0.2 + 0.19 * i, -0.14, 1.16) for i in range(3)]))
+basket = union([wood(cone(0.2, 0.27, 0.24, segs=8) | move(0.75, -0.3, 1.12)), wood_dark(torus(0.27, 0.03, segs=8, rings=4, at=(0.75, -0.3, 1.24))),
+  green(union([icosphere(0.09, subdiv=0) | move(0.66 + 0.16 * (i % 2), -0.36 + 0.13 * (i // 2), 1.27) for i in range(4)]))])
+sack = canvas(icosphere(0.26, subdiv=1) | scale(1.0, 0.9, 1.1) | move(0.7, 0.35, 1.26))
+jug = union([mat(revolve([(0.09, 0), (0.13, 0.12), (0.07, 0.26), (0.085, 0.31)], segs=6) | move(0.15, 0.35, 1.0), "clay", color=(0.71, 0.40, 0.28))])
+# strings of onions hanging from the back rail
+onions = union([rope(cyl(0.012, 0.5, segs=4, at=(-0.7 + 0.7 * i, 0.66, 2.16))) for i in range(3)]
+  + [orange(icosphere(0.07, subdiv=0) | move(-0.7 + 0.7 * (i % 3) + 0.04 * ((i // 3) % 2), 0.64, 1.94 + 0.13 * (i // 3))) for i in range(9)])
+# the barrel out in front, where a horse can reach
+barrel = union([wood(revolve([(0.27, 0), (0.33, 0.3), (0.335, 0.62), (0.28, 0.98), (0.0, 0.98)], segs=10) | move(0.5, -1.53, 0)),
+  iron(cyl(0.33, 0.05, segs=10, at=(0.5, -1.53, 0.22))), iron(cyl(0.33, 0.05, segs=10, at=(0.5, -1.53, 0.76))),
+  wood_light(cyl(0.25, 0.03, segs=10, at=(0.5, -1.53, 0.99)))])
+spare_apples = red(union([icosphere(0.085, subdiv=0) | move(0.38, -1.62, 1.07), icosphere(0.085, subdiv=0) | move(0.62, -1.45, 1.07)]))

@@ -303,6 +303,7 @@ func _bake_all() -> void:
 	_bake_voices()
 	_bake_ambience()
 	_bake_music()
+	_bake_water()
 
 
 func _bake_horse() -> void:
@@ -565,7 +566,11 @@ func _loop(name: String, type: String, freq: float, q: float, seconds: float, pe
 
 func _bake_ambience() -> void:
 	_loop("wind_loop", "lowpass", 420.0, 1.0, 7.0, 0.9)
-	_loop("river_loop", "bandpass", 1100.0, 0.5, 6.0, 0.9)
+	# The river used to be baked here as plain hiss. It is made in _bake_water() now; these
+	# are the random numbers the old one used up, so the birds and the score that follow
+	# come out exactly as they always have.
+	for i in 2000 + int(6.0 * RATE) + int(0.6 * RATE):
+		rng.randf()
 	# Bird phrases: a few quick chirps.
 	for v in 6:
 		_begin()
@@ -631,3 +636,142 @@ func _bake_music() -> void:
 		for i in fade:
 			buf[buf.size() - 1 - i] *= float(i) / fade
 		_save(k, 0.0, false)
+
+
+# ------------------------------------------------------------------ water
+
+## Noise through one filter, `n` samples long, that runs from its end back into its
+## start without a seam. Scaled so its average loudness (RMS) is 1.
+func _bed(n: int, type: String, freq: float, q: float) -> PackedFloat32Array:
+	var fade := int(0.6 * RATE)
+	var raw := PackedFloat32Array()
+	raw.resize(n + fade)
+	var c := _coefs(type, freq, q)
+	var x1 := 0.0
+	var x2 := 0.0
+	var y1 := 0.0
+	var y2 := 0.0
+	for i in range(-2000, n + fade):
+		var x := rng.randf() * 2.0 - 1.0
+		var y := c[0] * x + c[1] * x1 + c[2] * x2 - c[3] * y1 - c[4] * y2
+		x2 = x1
+		x1 = x
+		y2 = y1
+		y1 = y
+		if i >= 0:
+			raw[i] = y
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var sum := 0.0
+	for i in n:
+		var v := raw[i]
+		if i < fade:
+			var u := float(i) / fade
+			v = raw[i] * sqrt(u) + raw[n + i] * sqrt(1.0 - u)
+		out[i] = v
+		sum += v * v
+	var k := 1.0 / maxf(sqrt(sum / n), 0.000001)
+	for i in n:
+		out[i] *= k
+	return out
+
+
+## One bubble: a short sine that chirps upward and dies away, which is most of what a
+## brook is made of. `wrap` > 0 folds it round the end of a loop that many samples long.
+func _bubble(at: float, freq: float, rise: float, dur: float, gain: float, wrap := 0) -> void:
+	var start := int(at * RATE)
+	var n := maxi(8, int(dur * RATE))
+	if wrap == 0:
+		_need(start + n)
+	var phase := 0.0
+	for i in n:
+		var u := float(i) / n
+		phase += freq * (1.0 + (rise - 1.0) * u) / RATE
+		var k := start + i
+		if wrap > 0:
+			k %= wrap
+		buf[k] += sin(TAU * phase) * gain * minf(u / 0.08, 1.0) * (1.0 - u) * (1.0 - u)
+
+
+## Running water that loops: layers of filtered noise that each swell and sink at their
+## own pace, with bubbles scattered over the top in little gurgling runs.
+## layers: [type, freq, q, loudness, swells per loop, swell depth]
+func _stream_loop(name: String, seconds: float, peak: float, layers: Array, bubbles: int, f_lo: float, f_hi: float, bubble_gain: float) -> void:
+	var n := int(seconds * RATE)
+	_begin()
+	_need(n)
+	for layer in layers:
+		var bed := _bed(n, layer[0], layer[1], layer[2])
+		var gain: float = layer[3]
+		var cycles: float = layer[4]
+		var depth: float = layer[5]
+		var ph := rng.randf() * TAU
+		for i in n:
+			var u := float(i) / n
+			# Whole numbers of swells per loop, so the swell loops too.
+			var m := 1.0 + depth * sin(TAU * cycles * u + ph) + depth * 0.5 * sin(TAU * (cycles * 2.0 + 1.0) * u + ph * 1.7)
+			buf[i] += bed[i] * gain * m
+	var done := 0
+	while done < bubbles:
+		var at := rng.randf() * seconds
+		var base := f_lo * pow(f_hi / f_lo, rng.randf())
+		for j in 1 + rng.randi() % 5:
+			_bubble(at, base * (0.8 + 0.5 * rng.randf()), 1.1 + 0.5 * rng.randf(), 0.018 + 0.05 * rng.randf(), bubble_gain * (0.3 + 0.7 * rng.randf()), n)
+			at += 0.02 + 0.05 * rng.randf()
+			done += 1
+	_save(name, peak, false)
+
+
+func _bake_water() -> void:
+	# The ordinary river: a soft wash with a lot of small bubbling in it.
+	_stream_loop("river_loop", 8.0, 0.9, [
+		["bandpass", 750.0, 0.45, 0.1, 3.0, 0.22],
+		["bandpass", 2600.0, 0.6, 0.045, 5.0, 0.3],
+		["lowpass", 260.0, 0.0, 0.05, 2.0, 0.3],
+	], 620, 380.0, 2100.0, 0.2)
+	# White water: mostly roar, a rumble under it, and bigger, lower bubbles.
+	_stream_loop("rapids_loop", 7.0, 0.9, [
+		["lowpass", 1500.0, 0.0, 0.16, 5.0, 0.16],
+		["bandpass", 3000.0, 0.5, 0.1, 9.0, 0.2],
+		["lowpass", 150.0, 0.0, 0.12, 3.0, 0.3],
+	], 520, 240.0, 1100.0, 0.13)
+
+	# A horse (and a knight) arriving in deep water all at once.
+	for v in 3:
+		var j := 0.9 + 0.1 * v
+		_begin()
+		tone({"f0": 170.0 * j, "f1": 45.0, "dur": 0.3, "gain": 0.34})
+		noise(0.16, {"type": "lowpass", "freq": 900.0, "gain": 0.3})
+		# The sheet of water going up...
+		noise(0.9, {"type": "bandpass", "freq": 1400.0 * j, "freq_end": 3800.0, "q": 0.7, "gain": 0.3, "attack": 0.03, "decay": 0.9})
+		# ...and coming down again as rain.
+		noise(0.7, {"type": "highpass", "freq": 3500.0, "gain": 0.12, "attack": 0.12, "decay": 0.7, "delay": 0.1})
+		for i in 9 + v * 2:
+			_bubble(0.22 + rng.randf() * 0.75, 500.0 + rng.randf() * 1500.0, 1.2 + rng.randf() * 0.5, 0.02 + rng.randf() * 0.04, 0.05 + 0.07 * rng.randf())
+		_save("plunge_%d" % v, 0.8)
+
+	# One swimming stroke, or a leg pushing through water up to the knee.
+	for v in 4:
+		var j := 0.88 + 0.08 * v
+		_begin()
+		noise(0.34, {"type": "bandpass", "freq": 500.0 * j, "freq_end": 1500.0 * j, "q": 0.9, "gain": 0.2, "attack": 0.07, "decay": 0.34})
+		noise(0.2, {"type": "highpass", "freq": 2600.0, "gain": 0.06, "attack": 0.05, "decay": 0.2, "delay": 0.08})
+		for i in 3:
+			_bubble(0.1 + rng.randf() * 0.22, 420.0 + rng.randf() * 700.0, 1.3, 0.03 + rng.randf() * 0.03, 0.05)
+		_save("slosh_%d" % v, 0.42)
+
+	# Water running off a wet horse, a drop at a time.
+	for v in 4:
+		var f := 1000.0 + 260.0 * v
+		_begin()
+		_bubble(0.0, f, 1.45, 0.035, 0.2)
+		_bubble(0.05 + 0.01 * v, f * 1.3, 1.3, 0.022, 0.07)
+		_save("drip_%d" % v, 0.16)
+
+	# A fish going back in.
+	_begin()
+	tone({"f0": 420.0, "f1": 190.0, "dur": 0.07, "gain": 0.2})
+	_bubble(0.06, 620.0, 1.6, 0.06, 0.16)
+	_bubble(0.13, 900.0, 1.4, 0.035, 0.07)
+	noise(0.12, {"type": "highpass", "freq": 2500.0, "gain": 0.05, "decay": 0.12})
+	_save("plop", 0.35)

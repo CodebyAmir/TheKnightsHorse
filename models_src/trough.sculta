@@ -1,0 +1,11 @@
+# A water trough on two trestles: 2.2 long (along X), 0.88 wide, water near the brim.
+#use _palette.sculta
+def side(y, lean) = union([mat(box(2.2, 0.07, 0.17, at=(0, y + lean * 0.03 * i, 0.26 + 0.175 * i), rot=(-lean * 9, 0, 0)), "board" + (i % 2), color=(0.541 + 0.06 * (i % 2), 0.384 + 0.05 * (i % 2), 0.220 + 0.04 * (i % 2))) for i in range(3)])
+sides = union([side(-0.36, -1), side(0.36, 1)])
+ends = wood(union([extrude2d([(-0.34, 0.16), (0.34, 0.16), (0.43, 0.7), (-0.43, 0.7)], -0.04, 0.04) | rot(90, 0, 90) | move(s * 1.08, 0, 0) for s in [-1, 1]]))
+bottom = wood_dark(box(2.16, 0.7, 0.07, at=(0, 0, 0.19)))
+surface = water(box(2.1, 0.72, 0.03, at=(0, 0, 0.585)))
+bands = iron(union([box(0.05, 0.96, 0.05, at=(s * 0.55, 0, 0.69)) for s in [-1, 1]] + [box(0.05, 0.03, 0.5, at=(s * 0.55, 0.42, 0.44), rot=(-9, 0, 0)) for s in [-1, 1]] + [box(0.05, 0.03, 0.5, at=(s * 0.55, -0.42, 0.44), rot=(9, 0, 0)) for s in [-1, 1]]))
+def trestle(x) = union([box(0.14, 1.0, 0.12, at=(x, 0, 0.11)), box(0.12, 0.12, 0.42, at=(x, -0.4, -0.06), rot=(-14, 0, 0)), box(0.12, 0.12, 0.42, at=(x, 0.4, -0.06), rot=(14, 0, 0))])
+legs = wood_dark(union([trestle(-0.9), trestle(0.9)]))
+moss_line = moss(union([box(0.5, 0.02, 0.1, at=(-0.5, -0.41, 0.25), rot=(9, 0, 0)), box(0.34, 0.02, 0.08, at=(0.6, 0.41, 0.24), rot=(-9, 0, 0))]))

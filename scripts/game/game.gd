@@ -94,7 +94,7 @@ class Game extends Node3D:
 	var urge = null
 	var checkpoint := 0
 	var deeds: Array = []
-	var stats := {"apples": 0, "bucks": 0, "hits": 0, "refused": 0, "kicks": 0}
+	var stats := {"apples": 0, "bucks": 0, "hits": 0, "refused": 0, "kicks": 0, "leaps": 0}
 
 	var time := 0.0
 	var play_time := 0.0
@@ -105,6 +105,8 @@ class Game extends Node3D:
 	var fail_cause := ""
 	var buck_fall := false
 	var dunked := false
+	## Obstacles already jumped for glory (collider index -> true).
+	var leapt := {}
 	var called_back := false
 	var objective := ""
 	var world: Dictionary  # KnightWorld
@@ -116,6 +118,9 @@ class Game extends Node3D:
 	var fps_t := 0.0
 	var step_count := 0
 	var gallop_talk := 0.0
+	var swim_t := 0.0
+	var swim_side := 1.0
+	var drip_t := 0.0
 	var no_pause_until := 0
 
 	func _ready() -> void:
@@ -137,6 +142,9 @@ class Game extends Node3D:
 			"on_jump": _on_jump,
 			"on_land": _on_land,
 			"on_kick": _on_kick,
+			"aim_kick": _aim_kick,
+			"on_water": _on_water,
+			"on_leap": _on_leap,
 			"on_whinny": whinnied,
 			"on_buck": bucked,
 			"on_bump": bumped,
@@ -150,6 +158,7 @@ class Game extends Node3D:
 		world = {"scene": gfx.scene, "terrain": terrain, "horse": player.horse, "horse_speed": _horse_speed}
 		npc_world = {"terrain": terrain, "particles": particles, "horse_x": 0.0, "horse_z": 0.0, "horse_speed": 0.0}
 		cam = CameraM.FollowCam.new(gfx.camera, terrain)
+		cam.colliders = level.colliders
 		story = StoryM.Story.new(self)
 
 		player.horse.on_step = hoof_step
@@ -217,6 +226,50 @@ class Game extends Node3D:
 		stats.kicks += 1
 		story.on_kick(x, z, dx, dz)
 
+	## A clean jump over a fence, a rock, a hay bale: a little glory, once for each.
+	func _on_leap(ids: Array) -> void:
+		if mode != "play" or not knight.mounted():
+			return
+		var fresh := 0
+		for id in ids:
+			if not leapt.has(id):
+				leapt[id] = true
+				fresh += 1
+		if fresh > 0:
+			stats.leaps += 1
+			add_glory(1, "A clean leap")
+
+	## In and out of the river.
+	func _on_water(kind: String, strength: float) -> void:
+		var p = player
+		if mode == "title":
+			return
+		if kind == "enter":
+			Audio.splash(0.5 + strength * 0.7)
+			particles.splash(p.x, WATER_LEVEL, p.z, int(8 + strength * 26))
+			river_fx("splash", p.x, p.z, 0.4 + strength * 0.8)
+			if strength > 0.6:
+				cam.shake(0.18)
+		elif kind == "swim":
+			Audio.splash(0.6)
+			river_fx("splash", p.x, p.z, 0.7)
+		elif kind == "leave":
+			# Out on the bank: a shake to get the water off, if it was a proper swim.
+			if strength > 0.9 and not p.busy():
+				p.horse.play("shake")
+				Audio.splash(0.35)
+
+	## Water effects live with the river (scripts/world/river.gd), when the level has one.
+	func river_fx(what: String, x: float, z: float, amount: float) -> void:
+		var r = level.get("river")
+		if r == null:
+			return
+		if what == "splash" and r.has_method("splash"):
+			r.splash(x, z, amount)
+
+	func _aim_kick() -> int:
+		return story.kick_side()
+
 	func _on_eat_start(_it) -> void:
 		pass
 
@@ -272,7 +325,8 @@ class Game extends Node3D:
 		glory = START_GLORY
 		deeds = []
 		dunked = false
-		stats = {"apples": 0, "bucks": 0, "hits": 0, "refused": 0, "kicks": 0}
+		leapt = {}
+		stats = {"apples": 0, "bucks": 0, "hits": 0, "refused": 0, "kicks": 0, "leaps": 0}
 		play_time = 0.0
 
 	func clear_transient() -> void:
@@ -609,6 +663,7 @@ class Game extends Node3D:
 		end_urge()
 		Audio.splash(1.4)
 		particles.splash(p.x, WATER_LEVEL, p.z, 40)
+		river_fx("splash", p.x, p.z, 2.0)
 		dialogue.say(LINES.river_dunk, 2)
 		cam.shake(0.5)
 		await hud.fade(true, 0.6)
@@ -737,9 +792,13 @@ class Game extends Node3D:
 		var quiet := 0.5 if mode == "title" else 1.0
 		Audio.hoof(surface, power * quiet, 0.15 if leg % 2 == 0 else -0.15)
 		step_count += 1
+		# Up to the knees and deeper, every other step drags a leg through the water.
+		if surface == "water" and p.water > 0.45 and step_count % 2 == 0:
+			Audio.slosh(quiet * (0.45 + 0.5 * minf(p.water, 1.0)), 0.2 if leg % 2 == 0 else -0.2)
 		if surface == "water":
 			if power > 0.5 or step_count % 2 == 0:
 				particles.splash(v.x, maxf(v.y, WATER_LEVEL), v.z, 6 if power > 0.8 else 3)
+				river_fx("splash", v.x, v.z, 0.3 if power <= 0.8 else 0.45)
 		elif power > 0.7:
 			if surface == "grass":
 				particles.grass_bits(v.x, v.y, v.z, 2)
@@ -751,6 +810,7 @@ class Game extends Node3D:
 		if p.water > 0.3 and not level.on_bridge(p.x, p.z, p.y):
 			Audio.splash(1)
 			particles.splash(p.x, WATER_LEVEL, p.z, 26)
+			river_fx("splash", p.x, p.z, 1.4)
 		else:
 			particles.dust(p.x, p.y, p.z, 8)
 
@@ -807,6 +867,7 @@ class Game extends Node3D:
 		var knight_talking: bool = dialogue.speaker() == "knight"
 		p.annoyed = M.clamp01((0.55 if knight_talking else 0.0) + (0.25 if urge != null else 0.0) + (0.5 if p.buck_charge() > 0 else 0.0))
 		p.alert = 0.7 if urge != null else 0.0
+		cam.input(playing and not transition)
 		p.update(dt, cam.yaw)
 		knight.talking = 1.0 if dialogue.speaker() == "knight" else 0.0
 		update_knight_mood(dt, playing)
@@ -859,6 +920,32 @@ class Game extends Node3D:
 				finale_t = -1.0
 				show_results()
 
+		# The river answers the horse: rings when it stands, a bow wave and a wake when it
+		# moves, and water streaming off it for a few seconds on the bank.
+		var rv = level.get("river")
+		if rv != null and mode != "title":
+			if p.water > 0.03 and p.grounded:
+				rv.wade(p.x, p.z, maxf(absf(p.speed), absf(p.strafe)), p.water, p.yaw)
+			elif p.dry_t > 0.0 and p.dry_t < 3.0:
+				rv.drip(p.x, p.y + 1.2, p.z, 1.0 - p.dry_t / 3.0)
+				# Heard as well as seen: quick drops at first, then the odd one.
+				drip_t -= dt
+				if drip_t <= 0:
+					drip_t = randf_range(0.07, 0.16) + p.dry_t * 0.12
+					Audio.drip(randf_range(-0.3, 0.3))
+			rv.ear = Vector3(p.x, p.y, p.z)
+
+		# Swimming: no hoofbeats, so the strokes make the noise.
+		if playing and p.swimming:
+			swim_t -= dt * (1.4 if p.speed > 3.3 else 1.0)
+			if swim_t <= 0:
+				swim_t = 0.52
+				swim_side = -swim_side
+				Audio.slosh(0.7 + absf(p.speed) * 0.1, 0.25 * swim_side)
+				particles.splash(p.x + sin(p.yaw) * 1.1 - cos(p.yaw) * 0.4 * swim_side, WATER_LEVEL, p.z + cos(p.yaw) * 1.1 + sin(p.yaw) * 0.4 * swim_side, 4)
+		else:
+			swim_t = 0.0
+
 		# Long gallops get him excited.
 		if playing and p.gallop_time > 5 and knight.mounted():
 			gallop_talk -= dt
@@ -872,7 +959,12 @@ class Game extends Node3D:
 		gfx.update(dt, time, p.horse.root.position)
 		Audio.tick_ambience(dt)
 		Audio.set_wind(absf(p.speed) / SPEED.gallop)
-		Audio.set_river(1 - absf(p.z - TerrainM.river_z(p.x)) / 45)
+		# Louder by the white water, quieter by the still pool.
+		var near_river: float = 1 - absf(p.z - TerrainM.river_z(p.x)) / 45
+		near_river *= 0.78 + 0.3 * TerrainM.river_rapids(p.x) - 0.26 * TerrainM.river_calm(p.x)
+		# The roar carries a little way up and down the bank from the white water itself.
+		var roar: float = maxf(TerrainM.river_rapids(p.x), 0.55 * maxf(TerrainM.river_rapids(p.x - 9.0), TerrainM.river_rapids(p.x + 9.0)))
+		Audio.set_river(maxf(near_river, 0.85 if p.swimming else 0.0), roar)
 		if playing:
 			update_hud()
 
@@ -1008,6 +1100,8 @@ class Game extends Node3D:
 				hud.set_prompt({"key": "", "text": "Stand still so he can climb on"})
 			else:
 				hud.set_prompt({"key": Controls.label("whinny"), "text": "Whinny to hurry Sir Osric back"})
+		elif story.sink > 0.02:
+			hud.set_prompt({"key": "", "text": "Sir Osric is taking on water", "progress": M.clamp01(story.sink)})
 		elif p.buck_charge() > 0.05:
 			hud.set_prompt({"key": Controls.label("buck"), "text": "Bucking him off…", "progress": p.buck_charge()})
 		else:

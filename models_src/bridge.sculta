@@ -1,0 +1,95 @@
+# The river bridge, as a kit of pieces. The game lays them out itself (props.gd, bridge()),
+# because the deck's height follows the river banks and the jump across the gap depends
+# on its exact shape. Each piece is one part with its own pivot; they are spread out
+# along X here only so the preview shows them side by side.
+# x runs across the bridge, y along it, z is up.
+def plank(m) = m | mat("plank", color=(0.608, 0.455, 0.278))
+def wood(m) = m | mat("wood", color=(0.541, 0.384, 0.220))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def wood_light(m) = m | mat("wood_light", color=(0.663, 0.486, 0.290))
+def wet(m) = m | mat("wet", color=(0.30, 0.29, 0.19))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def rope(m) = m | mat("rope", color=(0.74, 0.63, 0.42))
+def split(m) = m | mat("split", color=(0.80, 0.66, 0.45))
+
+# Nail heads over the three stringers.
+def nails(y) = [box(0.03, 0.03, 0.016, at=(x, y, 0.0095)) for x in [-1.84, 0.02, 1.86]]
+
+# ---- deck planks: 3.9 across, 0.46 wide, 0.1 thick, top at z = 0
+plank_a = union([plank(box(3.9, 0.46, 0.1, at=(0, 0, -0.05)) | bevel(top_rim, 0.015)), iron(union(nails(0.08)))])
+  | pivot((0, 0, 0))
+plank_b = union([
+  plank(extrude2d([(-1.95, -0.23), (1.78, -0.23), (1.86, -0.1), (1.95, -0.05), (1.95, 0.23), (-1.88, 0.23), (-1.95, 0.12)], -0.1, 0)),
+  iron(union(nails(-0.07)))]) | move(5, 0, 0) | pivot((5, 0, 0))
+# Two narrower boards where one wide one was replaced.
+plank_c = union([
+  plank(box(3.86, 0.21, 0.1, at=(-0.02, -0.12, -0.05)) | bevel(top_rim, 0.012)),
+  plank(box(3.8, 0.215, 0.09, at=(0.04, 0.115, -0.055), rot=(0, 0, 0.5)) | bevel(top_rim, 0.012)),
+  iron(union(nails(0.11) + nails(-0.12)))]) | move(10, 0, 0) | pivot((10, 0, 0))
+# A cracked plank with a patch nailed over the crack.
+plank_d = union([
+  plank(extrude2d([(-1.95, -0.23), (1.95, -0.23), (1.95, 0.23), (0.62, 0.23), (0.5, 0.02), (0.44, 0.23), (-1.95, 0.23)], -0.1, 0)),
+  wood_light(box(0.62, 0.34, 0.03, at=(0.5, 0.03, 0.017), rot=(0, 0, 8))),
+  iron(union(nails(-0.12) + [box(0.035, 0.035, 0.02, at=(0.3 + 0.4 * (i % 2), -0.07 + 0.2 * (i // 2), 0.043)) for i in range(4)]))])
+  | move(15, 0, 0) | pivot((15, 0, 0))
+
+# ---- snapped planks hanging at the gap: each is the stub left on one stringer, pale where it broke
+snap_l = union([
+  plank(extrude2d([(-1.95, -0.23), (-0.5, -0.23), (-0.18, -0.16), (-0.42, -0.08), (-0.02, -0.02), (-0.38, 0.06), (-0.12, 0.15), (-0.55, 0.23), (-1.95, 0.23)], -0.1, 0)),
+  split(extrude2d([(-0.5, -0.2), (-0.2, -0.16), (-0.42, -0.1)], -0.07, -0.02)),
+  split(extrude2d([(-0.4, 0.07), (-0.15, 0.15), (-0.5, 0.2)], -0.08, -0.03)),
+  iron(box(0.035, 0.035, 0.02, at=(-1.85, 0.1, 0.012))), iron(box(0.035, 0.035, 0.02, at=(-1.8, -0.1, 0.012)))])
+  | move(20, 0, 0) | pivot((20, 0, 0))
+snap_r = union([
+  plank(extrude2d([(1.95, -0.23), (1.95, 0.23), (1.1, 0.23), (0.72, 0.17), (0.98, 0.1), (0.55, 0.03), (0.9, -0.05), (0.62, -0.14), (1.05, -0.23)], -0.1, 0)),
+  split(extrude2d([(1.05, 0.2), (0.76, 0.17), (0.98, 0.11)], -0.07, -0.02)),
+  split(extrude2d([(0.9, -0.05), (0.66, -0.14), (1.0, -0.2)], -0.08, -0.03)),
+  iron(box(0.035, 0.035, 0.02, at=(1.85, 0.1, 0.012))), iron(box(0.035, 0.035, 0.02, at=(1.8, -0.1, 0.012)))])
+  | move(25, 0, 0) | pivot((25, 0, 0))
+# The plank that did not quite fall: half a board, splintered where it broke.
+hang = union([
+  plank(extrude2d([(-0.7, -0.23), (0.7, -0.23), (0.7, 0.23), (-0.34, 0.23), (-0.62, 0.14), (-0.3, 0.05), (-0.7, -0.04), (-0.42, -0.12)], -0.1, 0)),
+  split(extrude2d([(-0.6, 0.14), (-0.32, 0.06), (-0.36, 0.2)], -0.08, -0.02)),
+  iron(box(0.035, 0.035, 0.02, at=(0.6, 0.1, 0.004)))])
+  | move(30, 0, 0) | pivot((30, 0, 0))
+
+# ---- stringer: one metre of the beams the planks lie on (top at z = 0, bolts on the -x face)
+beam = union([
+  wood_dark(box(0.26, 1.04, 0.3, at=(0, 0, -0.15))),
+  iron(box(0.03, 0.08, 0.08, at=(-0.147, 0.1, -0.15)))])
+  | move(35, 0, 0) | pivot((35, 0, 0))
+
+# ---- rail post: stands outside the deck edge, z = 0 is the top of the planks
+post = union([
+  wood_dark(box(0.18, 0.18, 1.62, at=(0, 0, 0.33))),
+  wood_dark(cone(0.14, 0.05, 0.1, segs=4) | rot(0, 0, 45) | move(0, 0, 1.192)),
+  iron(pipe(0.152, 0.13, 0.06, segs=4) | rot(0, 0, 45) | move(0, 0, 1.02)),
+  iron(box(0.05, 0.09, 0.09, at=(0.117, 0, -0.24)))])
+  | move(40, 0, 0) | pivot((40, 0, 0))
+
+# ---- rail between two posts 2.2 apart: a handrail and a slack rope under it
+rail = union([
+  wood(box(0.1, 2.2, 0.12, at=(0, 0, 0.9)) | bevel(top_rim, 0.03)),
+  rope(tube([(0, -1.02, 0.52), (0, -0.55, 0.4), (0, 0, 0.36), (0, 0.55, 0.4), (0, 1.02, 0.52)], r=0.028, segs=6)),
+  rope(cyl(0.045, 0.07, segs=6, axis=y, at=(0, -1.0, 0.52))), rope(cyl(0.045, 0.07, segs=6, axis=y, at=(0, 1.0, 0.52)))])
+  | move(45, 0, 0) | pivot((45, 0, 0))
+# What is left of the rail at the gap: a snapped handrail (it pointed along +y) and a rope end.
+rail_stub = union([
+  wood(extrude2d([(-0.05, 0), (0.05, 0), (0.05, 0.6), (0.01, 0.52), (-0.01, 0.78), (-0.05, 0.55)], 0.84, 0.96)),
+  rope(tube([(0, 0.08, 0.52), (0.02, 0.3, 0.3), (0, 0.36, -0.2)], r=0.028, segs=6)),
+  rope(sphere(0.05, segs=6, rings=4, at=(0, 0.36, -0.24)))])
+  | move(50, 0, 0) | pivot((50, 0, 0))
+
+# ---- trestle: two piles, a cap beam the stringers sit on (its top is z = 0), braces,
+#      and a dark wet sleeve up to just above the water (which is 0.77 below the cap top)
+# (The pieces stand just clear of each other: joined solids are fused, which costs triangles.)
+def pile(px) = union([
+  wood_dark(cone(0.2264, 0.22, 0.546, segs=8) | move(px, 0, -0.575)),
+  wet(cone(0.29, 0.255, 3.748, segs=8) | move(px, 0, -2.726))])
+trestle = union([
+  pile(-1.75), pile(1.75),
+  wood(box(4.7, 0.3, 0.3, at=(0, 0, -0.15)) | bevel(vertical, 0.05)),
+  wood(box(4.1, 0.07, 0.2, at=(0, -0.335, -1.55), rot=(0, 32, 0))),
+  wood(box(4.1, 0.07, 0.2, at=(0, 0.335, -1.55), rot=(0, -32, 0))),
+  iron(box(0.07, 0.05, 0.07, at=(-1.75, -0.4, -0.46))), iron(box(0.07, 0.05, 0.07, at=(1.75, 0.4, -0.46)))])
+  | move(56, 0, 0) | pivot((56, 0, 0))

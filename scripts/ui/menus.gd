@@ -24,6 +24,7 @@ const TABS := [
 				"choices": [{"v": true, "label": "Hold"}, {"v": false, "label": "Press"}]},
 			{"key": "cam_sensitivity", "label": "Camera speed", "type": "slider", "min": 0.2, "max": 2.0, "step": 0.1, "fmt": "x1", "desc": "How fast the camera turns when you look around."},
 			{"key": "invert_y", "label": "Invert camera up/down", "type": "toggle", "desc": "Push up to look down, like a flight stick."},
+			{"key": "cam_follow", "label": "Camera follows the horse", "type": "toggle", "desc": "After you look around, the view swings back behind the horse once it is moving."},
 			{"key": "cam_shake", "label": "Camera shake", "type": "toggle", "desc": "A small jolt on landings and collisions."},
 		],
 	},
@@ -812,12 +813,21 @@ class Menus extends CanvasLayer:
 			w.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			row.add_child(w)
 			table.add_child(row)
-		line.call("[kbd]%s[/kbd]" % K.escape_bb(Controls.move_label()), "Move")
-		line.call("[kbd]R-stick[/kbd]" if Controls.device == "pad" else "[kbd]Right mouse[/kbd] drag", "Look around")
+		if Controls.device == "pad":
+			line.call("[kbd]L-stick[/kbd]", "Move")
+			line.call("[kbd]R-stick[/kbd]", "Look around")
+		else:
+			line.call("%s %s" % [kb.call("forward"), kb.call("back")], "Walk on / slow, back up")
+			line.call("%s %s" % [kb.call("left"), kb.call("right")], "Turn")
+			line.call("[kbd]Left drag[/kbd]", "Look around")
+			line.call("[kbd]Right drag[/kbd]", "Steer with the mouse")
+			line.call("[kbd]Left+Right[/kbd]", "Walk on")
+			line.call("[kbd]Wheel[/kbd]", "Zoom")
+		line.call(kb.call("autorun"), "Keep going")
 		line.call(kb.call("gallop"), "Gallop")
 		line.call(kb.call("walk"), "Walk quietly")
 		line.call(kb.call("jump"), "Jump")
-		line.call(kb.call("kick"), "Kick (behind you)")
+		line.call(kb.call("kick"), "Kick")
 		line.call(kb.call("interact"), "Eat / drink")
 		line.call(kb.call("whinny"), "Whinny")
 		line.call(kb.call("buck"), "Buck him off (hold)")
@@ -838,7 +848,7 @@ class Menus extends CanvasLayer:
 		for s in [
 			"[b]The Knight’s Horse[/b]\nChapter One: A Road, Mostly Downhill",
 			"Design, world, characters, animation and sound are all made in code:\nno purchased models, no recorded audio.",
-			"Built with [b]Godot Engine[/b] (MIT licence).\nType: [b]Almendra[/b] and [b]Alegreya[/b] (SIL Open Font Licence).",
+			"Built with [b]Godot Engine[/b] (MIT licence). Buildings modelled with [b]Sculta[/b].\nType: [b]Almendra[/b] and [b]Alegreya[/b] (SIL Open Font Licence).",
 		]:
 			body.add_child(_para(s, 18, ink, {"lh": 1.5, "align": 1}))
 			body.add_child(_gap(18))
@@ -990,7 +1000,7 @@ class Menus extends CanvasLayer:
 	func _render_controls(body: Node) -> void:
 		var hc := K.contrast()
 		_set_desc("Choose an action, then press the key you want for it. Esc cancels.")
-		var note := _para("Gamepad: [b]L-stick[/b] move · [b]R-stick[/b] look · [b]A[/b] jump · [b]X[/b] kick · [b]Y[/b] eat · [b]B[/b] whinny · [b]RT[/b] gallop · [b]LT[/b] walk · [b]LB[/b] buck",
+		var note := _para("Mouse: [b]left drag[/b] look · [b]right drag[/b] steer · [b]both buttons[/b] walk on · [b]wheel[/b] zoom\nGamepad: [b]L-stick[/b] move · [b]R-stick[/b] look · [b]A[/b] jump · [b]X[/b] kick · [b]Y[/b] eat · [b]B[/b] whinny · [b]RT[/b] gallop · [b]LT[/b] walk · [b]LB[/b] buck",
 			15, Color.BLACK if hc else K.INK_SOFT, {"lh": 1.3, "align": 1})
 		body.add_child(note)
 		body.add_child(_gap(2))

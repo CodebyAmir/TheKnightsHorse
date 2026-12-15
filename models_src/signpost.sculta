@@ -1,0 +1,10 @@
+# The post of a sign: the board itself (with its lettering) is hung by the game at 1.85,
+# 0.1 in front (-Y) of the post.
+#use _palette.sculta
+post = wood_dark(cone(0.1, 0.072, 2.3, segs=6) | move(0, 0, 1.15))
+cap = wood(cone(0.13, 0.015, 0.2, segs=6) | move(0, 0, 2.4))
+collar = iron(cyl(0.085, 0.05, segs=6, at=(0, 0, 2.24)))
+battens = wood(union([box(0.74, 0.05, 0.07, at=(0, -0.055, 1.68)), box(0.74, 0.05, 0.07, at=(0, -0.055, 2.02))]))
+strut = wood(box(0.07, 0.07, 0.95, at=(0, 0.27, 0.36), rot=(34, 0, 0)))
+stones = union([stone(icosphere(0.14, subdiv=1) | scale(1.2, 1.0, 0.7) | move(0.16, -0.1, 0.04)), stone_dark(icosphere(0.12, subdiv=1) | scale(1.0, 1.3, 0.7) | move(-0.17, -0.03, 0.03)), stone_light(icosphere(0.1, subdiv=1) | scale(1.2, 1.0, 0.8) | move(0.02, 0.6, 0.02))])
+tuft = leaf(union([box(0.03, 0.02, 0.3, at=(-0.2 + 0.05 * i, -0.2 + 0.02 * i, 0.12), rot=(10 * i - 20, 14 * i - 28, 0)) for i in range(5)]))

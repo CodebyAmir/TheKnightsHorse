@@ -1,0 +1,31 @@
+# Thirty metres of Lower Puddle's town wall, 7.5 high (it is sunk a little into the
+# ground). Outside is +Y, the village -Y. The game's collider is the wall's line, 0.9 thick each way.
+L = 30
+H = 7.5
+def stone(m) = m | mat("stone", color=(0.663, 0.647, 0.604))
+def stone_dark(m) = m | mat("stone_dark", color=(0.525, 0.514, 0.478))
+def stone_light(m) = m | mat("stone_light", color=(0.769, 0.753, 0.702))
+def reveal(m) = m | mat("reveal", color=(0.16, 0.15, 0.14))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def moss(m) = m | mat("moss", color=(0.42, 0.52, 0.30))
+
+_slit = reveal(box(0.18, 0.8, 1.0, at=(0, 0.45, 0)))
+wall = stone(box(L, 1.3, H, at=(0, 0, H / 2)))
+  | cut(_slit, at=[(-11.25, 0, 5.2), (-3.75, 0, 5.2), (3.75, 0, 5.2), (11.25, 0, 5.2)])
+# a battered foot outside, buttresses, a string course under the walk
+foot = stone_dark(extrude2d([(0.6, 0), (0.95, 0), (0.95, 1.6), (0.6, 2.6)], -L / 2, L / 2) | rot(90, 0, 90))
+buttresses = stone_dark(union([extrude2d([(0.6, 0), (1.0, 0), (1.0, 3.4), (0.6, 5.6)], -0.6, 0.6) | rot(90, 0, 90) | move(-15 + 7.5 * i, 0, 0) for i in range(5)]))
+string = stone_light(box(L, 1.5, 0.2, at=(0, 0, 6.3)))
+walk = stone_light(box(L, 1.74, 0.3, at=(0, 0, H + 0.1)))
+# battlements on the outside, a low kerb on the inside
+merlons = stone(union([box(1.1, 0.44, 0.9, at=(-14.2 + 2.03 * i, 0.62, H + 0.7)) | bevel(top_rim, 0.06) for i in range(15)]))
+breast = stone(box(L, 0.4, 0.34, at=(0, 0.62, H + 0.42)))
+kerb = stone_dark(box(L, 0.24, 0.3, at=(0, -0.72, H + 0.4)))
+# blocks standing proud of the face, outside and in, and moss where the damp gets in
+def blocks(n, w, x0) = [box(w - 0.05, 0.16, 0.34, at=(x0 + i * w, 0, 0)) for i in range(n)]
+_patch = union(blocks(3, 0.7, -0.7) + [b | move(0.35, 0, 0.38) for b in blocks(2, 0.66, -0.66)] + [b | move(-0.2, 0, -0.38) for b in blocks(2, 0.74, -0.2)])
+masonry = stone_light(union([_patch | move(-12.4 + 4.9 * i + 1.3 * (i % 2), 0.66, 3.2 + 1.5 * ((i * 3) % 4) * 0.6) for i in range(6)]
+  + [_patch | move(-13.2 + 5.3 * i, -0.66, 1.6 + 1.2 * ((i * 2) % 3)) for i in range(6)]))
+mosses = moss(union([box(1.6 + 0.5 * (i % 3), 0.06, 0.5 + 0.2 * (i % 2), at=(-13.0 + 3.6 * i + 0.8 * (i % 3), -0.66, 0.3 + 0.1 * (i % 2))) for i in range(8)]))
+# putlog beams left in the wall on the village side, and a wooden stair up to the walk
+putlogs = wood_dark(union([box(0.16, 0.5, 0.16, at=(-13.5 + 3.0 * i, -0.8, 6.0)) for i in range(10)]))

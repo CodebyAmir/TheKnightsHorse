@@ -7,6 +7,9 @@
 #   on_buck()                         on_bump(collider, speed)
 #   on_eat(interactable)              on_eat_start(interactable)
 #   on_stray()                        on_exhausted()
+#   on_water(kind, strength)   (optional) kind: "enter" | "leave" | "swim"; strength 0..1
+#   on_leap(ids)        (optional) landed after sailing clean over these obstacles (collider indexes)
+#   aim_kick() -> int   (optional) +1 if the nearest thing worth kicking is in front, -1 if behind
 extends RefCounted
 
 const M = preload("res://scripts/core/mathx.gd")
@@ -52,6 +55,8 @@ class Player:
 	var rest_t := 0.0
 	var kick_t := -1.0
 	var kick_hit := false
+	## This kick is a strike with the front hooves (otherwise the back ones).
+	var kick_front := false
 	var buck_t := -1.0
 	var buck_hold := 0.0
 	var buck_done := false
@@ -65,9 +70,25 @@ class Player:
 	var air_time := 0.0
 	## Depth of water at the horse right now.
 	var water := 0.0
+	## Out of its depth: floating, paddling, carried by the current.
+	var swimming := false
+	## The push of the river on the horse right now (x, z in m/s).
+	var current := Vector2.ZERO
+	## Seconds since the horse was last properly in the water (for dripping and shaking dry).
+	var dry_t := 99.0
+	## Obstacles passed over during the jump in progress (collider index -> true).
+	var _cleared := {}
+	var _in_water := false
+	var _swam := false
 	var gallop_time := 0.0
 	## How strongly the player is steering against the reins (for the HUD).
 	var resisting := 0.0
+
+	## Sideways speed while sidestepping (right mouse button + left/right), m/s to the right.
+	var strafe := 0.0
+	## Walking on by itself (the "keep going" key).
+	var autorun := false
+	var _key_turn := 0.0
 
 	var drive = HorseM.HorseDrive.new()
 
@@ -100,12 +121,20 @@ class Player:
 		z = z_
 		yaw = yaw_
 		speed = 0.0
+		strafe = 0.0
+		autorun = false
+		_key_turn = 0.0
 		vy = 0.0
 		grounded = true
 		y = level.ground_at(x, z, 99)
 		kick_t = -1.0
 		buck_t = -1.0
 		eating = null
+		swimming = false
+		current = Vector2.ZERO
+		_in_water = false
+		_swam = false
+		dry_t = 99.0
 		tug.active = false
 		rearing = false
 		sync()
@@ -140,12 +169,23 @@ class Player:
 		var speed_back: float = SPEED.back
 
 		# ------------------------------------------------ what the player is asking for
-		var mx: float = Controls.move_x
-		var my: float = Controls.move_y
+		# Keys work as in World of Warcraft: forward and back go, left and right TURN the
+		# horse. Holding the right mouse button steers instead (the horse turns to face
+		# where the camera looks, and left/right sidestep); both mouse buttons walk on.
+		# A gamepad stick simply points where to go, relative to the camera.
+		var kx: float = Controls.key_x
+		var ky: float = Controls.key_y
+		var sx: float = Controls.stick_x
+		var sy: float = Controls.stick_y
 		var want_yaw := yaw
 		var throttle := 0.0
 		var braking := false
+		var chase := 0  # 0 = turn keys, 1 = swing round to want_yaw (stick, script), 2 = mouse steering
+		var key_turn := 0.0
+		var side := 0.0
 		var locked := frozen or busy()
+		if frozen:
+			autorun = false
 
 		if auto_target != null:
 			var dx: float = auto_target.x - x
@@ -153,19 +193,37 @@ class Player:
 			var d := M.hypot(dx, dz)
 			want_yaw = atan2(dx, dz)
 			throttle = auto_target.speed / speed_trot if d > 1.2 else 0.0
-			mx = 0.0
-			my = 0.0
+			chase = 1
+			autorun = false
 		elif not locked:
-			var mag := minf(1.0, M.hypot(mx, my))
-			if my < -0.35 and absf(mx) < 0.5:
-				braking = true  # straight back = dig in, then back up
-			elif mag > 0.12:
-				var cfx := sin(cam_yaw)
-				var cfz := cos(cam_yaw)
-				var dx := cfx * my + -cfz * mx
-				var dz := cfz * my + cfx * mx
-				want_yaw = atan2(dx, dz)
-				throttle = mag
+			var both: bool = Controls.lmb and Controls.rmb
+			if Controls.pressed("autorun"):
+				autorun = not autorun
+			var mag := minf(1.0, M.hypot(sx, sy))
+			if mag > 0.12:
+				autorun = false
+				if sy < -0.35 and absf(sx) < 0.5:
+					braking = true  # straight back = dig in, then back up
+				else:
+					var cfx := sin(cam_yaw)
+					var cfz := cos(cam_yaw)
+					want_yaw = atan2(cfx * sy + -cfz * sx, cfz * sy + cfx * sx)
+					throttle = mag
+					chase = 1
+			else:
+				if ky != 0.0 or both:
+					autorun = false
+				if ky < 0.0:
+					braking = true
+				elif ky > 0.0 or both or autorun:
+					throttle = 1.0
+				if Controls.steering():
+					want_yaw = cam_yaw
+					chase = 2
+					side = kx
+				else:
+					key_turn = -kx  # a turn to the right is a falling yaw
+		_key_turn = M.damp(_key_turn, key_turn, 18, dt)
 
 		# Gallop: hold, or toggle if the player prefers.
 		var want_gallop := false
@@ -189,11 +247,31 @@ class Player:
 			water = 0.0
 		if not grounded and y > TerrainM.WATER_LEVEL + 0.3:
 			water = 0.0  # sailing over it does not count as wading
+		var was_swimming := swimming
+		swimming = water > 1.25 and grounded
+		# In and out of the water.
+		if water > 0.3:
+			if not _in_water:
+				_in_water = true
+				_water_event("enter", M.clamp01(absf(speed) / 9.0 + (0.5 if not grounded else 0.0)))
+			dry_t = 0.0
+		else:
+			dry_t += dt
+			if _in_water and water < 0.12:
+				_in_water = false
+				_water_event("leave", 1.0 if _swam else 0.4)
+				_swam = false
+		if swimming and not was_swimming:
+			_swam = true
+			_water_event("swim", 1.0)
 		var top := speed_gallop if want_gallop and throttle > 0.3 else (speed_walk if want_walk else speed_trot)
 		if auto_target != null:
 			top = speed_trot
-		if water > 0.35:
-			top = minf(top, lerpf(5.0, 2.3, M.clamp01((water - 0.35) / 0.9)))
+		if swimming:
+			# A horse swims about as fast as it walks; harder if it is asked to.
+			top = 4.1 if want_gallop and throttle > 0.3 else 3.0
+		elif water > 0.35:
+			top = minf(top, lerpf(5.0, 2.6, M.clamp01((water - 0.35) / 0.9)))
 		var target := top * throttle
 		var diff := M.angle_diff(yaw, want_yaw)
 		if absf(diff) > 1.3:
@@ -204,6 +282,9 @@ class Player:
 			target = 0.0
 
 		var rate := (12.0 if speed < 0.0 else 7.5) if target > speed else (15.0 if braking or locked else 8.0)
+		# Water drags: slow to get going, quick to stop.
+		if water > 0.3:
+			rate *= lerpf(1.0, 0.45, M.clamp01((water - 0.3) / 0.95)) if target > speed else 1.25
 		if grounded:
 			if speed < target:
 				speed = minf(target, speed + rate * dt)
@@ -211,12 +292,23 @@ class Player:
 				speed = maxf(target, speed - rate * dt)
 
 		# ------------------------------------------------ steering
-		var max_turn := lerpf(3.3, 1.45, M.clamp01(absf(speed) / speed_gallop))
+		var pace := M.clamp01(absf(speed) / speed_gallop)
+		var max_turn := lerpf(3.3, 1.45, pace)
 		var turn := 0.0
-		if throttle > 0.0 and not locked:
-			turn = clampf(diff * 6.0, -max_turn, max_turn)
+		if not locked:
+			if chase == 2:
+				# The mouse leads and the horse comes round smartly, even standing still.
+				var quick := lerpf(7.5, 3.0, pace)
+				turn = clampf(diff * 12.0, -quick, quick)
+			elif chase == 1:
+				if throttle > 0.0:
+					turn = clampf(diff * 6.0, -max_turn, max_turn)
+			else:
+				turn = _key_turn * max_turn
 		if not grounded:
 			turn *= 0.35
+		elif swimming:
+			turn *= 0.6
 		# Sir Osric hauls on the reins. Steer against him to keep your line.
 		resisting = 0.0
 		if tug.active and not locked and grounded:
@@ -230,7 +322,12 @@ class Player:
 
 		# ------------------------------------------------ stamina
 		var sprinting := speed > speed_trot + 1.5 and grounded
-		if sprinting:
+		if swimming:
+			# Swimming is work, and swimming hard is a lot of it.
+			stamina -= (8.5 if speed > 3.3 else 2.2) * dt
+			rest_t = 0.0
+			gallop_time = 0.0
+		elif sprinting:
 			stamina -= 8.2 * dt
 			rest_t = 0.0
 			gallop_time += dt
@@ -249,7 +346,7 @@ class Player:
 
 		# ------------------------------------------------ actions
 		if not locked and grounded and auto_target == null:
-			if Controls.pressed("jump") and stamina >= 5.0:
+			if Controls.pressed("jump") and stamina >= 5.0 and water < 0.9:
 				vy = JUMP_V
 				# A horse springs forward when it jumps, so a fence can be cleared from a standstill.
 				if throttle > 0.3 and not braking:
@@ -264,7 +361,9 @@ class Player:
 				kick_hit = false
 				stamina -= 8.0
 				rest_t = 0.0
-				horse.play("kick")
+				# Whichever end is nearer the problem.
+				kick_front = ev.has("aim_kick") and ev.aim_kick.call() > 0
+				horse.play("strike" if kick_front else "kick")
 			elif Controls.pressed("interact"):
 				var it = nearest_interactable()
 				if it != null:
@@ -292,12 +391,14 @@ class Player:
 
 		if kick_t >= 0.0:
 			kick_t += dt
-			if not kick_hit and kick_t >= 0.19:
+			if not kick_hit and kick_t >= (0.33 if kick_front else 0.19):
 				kick_hit = true
-				var bx := -sin(yaw)
-				var bz := -cos(yaw)
-				ev.on_kick.call(x + bx * 1.9, z + bz * 1.9, bx, bz)
-			if kick_t > 0.5:
+				var end := 1.0 if kick_front else -1.0
+				var bx := sin(yaw) * end
+				var bz := cos(yaw) * end
+				var out := 2.2 if kick_front else 1.9
+				ev.on_kick.call(x + bx * out, z + bz * out, bx, bz)
+			if kick_t > (0.64 if kick_front else 0.5):
 				kick_t = -1.0
 		if buck_t >= 0.0:
 			buck_t += dt
@@ -332,6 +433,19 @@ class Player:
 		var fz := cos(yaw)
 		x += fx * speed * dt
 		z += fz * speed * dt
+		# Sidestep: a careful walk straight sideways, slower the faster the horse is going.
+		var side_goal := side * lerpf(2.6, 1.2, pace) if grounded and not locked else 0.0
+		strafe = M.damp(strafe, side_goal, 9, dt)
+		if absf(strafe) > 0.01:
+			x += -fz * strafe * dt
+			z += fx * strafe * dt
+
+		# The river pushes: a nudge at the knees, the full current once afloat.
+		current = Vector2.ZERO
+		if water > 0.3 and grounded:
+			current = TerrainM.river_flow(x, z) * M.clamp01((water - 0.3) / 0.95)
+			x += current.x * dt
+			z += current.y * dt
 
 		var ground: float = lv.ground_at(x, z, y)
 		_pos.x = x
@@ -387,15 +501,28 @@ class Player:
 			air_time += dt
 			vy -= GRAVITY * dt
 			y += vy * dt
+			# Sailing over something? Remember it for the landing.
+			var under: int = lv.colliders.low_under(x, z, RADIUS * 0.5)
+			if under >= 0 and y - g2 > lv.colliders.items[under].h:
+				_cleared[under] = true
 			if y <= floor_y and vy <= 0.0:
 				y = floor_y
 				var hard := M.clamp01(-vy / 9.0)
 				vy = 0.0
 				grounded = true
 				ev.on_land.call(hard)
+				if not _cleared.is_empty():
+					# Only a clean one counts: landed beyond it, not on top of it.
+					if lv.colliders.low_under(x, z, RADIUS * 0.5) < 0 and ev.has("on_leap"):
+						ev.on_leap.call(_cleared.keys())
+					_cleared = {}
 
 		accel = M.damp(accel, (speed - prev_speed) / maxf(dt, 1e-3), 10, dt)
 		sync(dt)
+
+	func _water_event(kind: String, strength: float) -> void:
+		if ev.has("on_water"):
+			ev.on_water.call(kind, strength)
 
 	## Push the animation rig to match.
 	func sync(dt := 0.0) -> void:
@@ -411,7 +538,8 @@ class Player:
 			sl_pitch = sl.pitch
 			sl_roll = sl.roll
 		var d = drive
-		d.speed = speed
+		# A sidestep is walked, not slid: the legs keep time with it.
+		d.speed = speed if absf(speed) >= absf(strafe) else absf(strafe)
 		d.turn = turn_rate
 		d.accel = accel
 		d.grounded = grounded

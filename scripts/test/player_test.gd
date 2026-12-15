@@ -356,7 +356,7 @@ func _run() -> void:
 	print("gallop 4 s: speed %.2f, stamina %.1f -> %.1f, fov %.1f -> %.1f, galloping %s, gallop_time %.2f, z %.1f" % [player.speed, st0, player.stamina, fov0, camera.fov, player.galloping(), player.gallop_time, player.z])
 	_check(player.speed > 13.0 and player.galloping(), "gallops at about 13.6 m/s")
 	_check(player.stamina < st0 - 15.0, "galloping uses stamina")
-	_check(camera.fov > fov0 + 5.0, "the view widens at a gallop")
+	_check(camera.fov > fov0 + 3.0, "the view widens a little at a gallop")
 	_check(ground_err < 0.0001, "still follows the ground (largest error %.6f)" % ground_err)
 	await _snap("gallop")
 	_hold("gallop", false)

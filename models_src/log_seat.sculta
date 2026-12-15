@@ -1,0 +1,12 @@
+# A felled log to sit on: 2.2 long along X, sawn flat on top, chocked with two billets.
+#use _palette.sculta
+log = trunk(cyl(0.28, 2.2, segs=9, axis=x, at=(0, 0, 0.3))) | cut(cut_wood(box(1.5, 0.7, 0.3, at=(0.1, 0, 0.67))))
+ends = cut_wood(union([cyl(0.225, 0.03, segs=9, axis=x, at=(s * 1.1, 0, 0.3)) for s in [-1, 1]]))
+rings = mat(union([cyl(0.13, 0.045, segs=7, axis=x, at=(s * 1.1, 0.01, 0.29)) for s in [-1, 1]]), "ring", color=(0.74, 0.60, 0.42))
+hearts = wood(union([cyl(0.045, 0.06, segs=5, axis=x, at=(s * 1.1, 0.01, 0.29)) for s in [-1, 1]]))
+stubs = union([trunk(cyl(0.075, 0.26, segs=6, at=(-0.82, 0.1, 0.6), rot=(-25, 0, 0))), cut_wood(cyl(0.055, 0.265, segs=6, at=(-0.82, 0.1, 0.6), rot=(-25, 0, 0))),
+  trunk(cyl(0.06, 0.2, segs=6, axis=y, at=(0.55, 0.32, 0.36))), cut_wood(cyl(0.042, 0.205, segs=6, axis=y, at=(0.55, 0.32, 0.36)))])
+bark = wood_dark(union([box(0.5, 0.05, 0.03, at=(-0.5 + 0.55 * i, -0.265 + 0.0 * i, 0.32 - 0.1 * (i % 2)), rot=(0, 0, 0)) for i in range(3)]))
+chocks = trunk(union([cyl(0.1, 0.8, segs=6, axis=y, at=(s * 0.75, 0, 0.06)) for s in [-1, 1]]))
+moss_tufts = moss(union([box(0.34, 0.2, 0.04, at=(0.86, -0.1, 0.565), rot=(20, 0, 0)), box(0.2, 0.16, 0.04, at=(-0.95, -0.14, 0.55), rot=(30, 0, 0))]))
+mushrooms = union([white(cyl(0.02, 0.1, segs=5, at=(0.9 + 0.09 * i, 0.3 + 0.03 * i, 0.07))) for i in range(2)] + [red(cone(0.06, 0.015, 0.05, segs=6) | move(0.9 + 0.09 * i, 0.3 + 0.03 * i, 0.14)) for i in range(2)])

@@ -1,0 +1,23 @@
+# The Soggy Boot, Lower Puddle's inn: tiled, two storeys, a wide door. (Its sign hangs on the front between the upstairs windows.)
+W = 9.0
+D = 6.5
+H = 4.8
+DX = 0.0
+DOORW = 1.5
+WX = -2.7
+W2 = 1
+WX2 = 2.7
+SYR = 1.0
+SYL = -1.0
+UPPER = 1
+TIMBER = 1
+CHIM = 1
+COURSES = 6
+RT = 0.12
+LIP = 0.07
+BENCH = 1
+LAMP = 1
+LSIDE = 1
+WOODPILE = 1
+BUTT = 1
+#use _house.sculta

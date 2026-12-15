@@ -1,0 +1,23 @@
+# Lower Puddle, east side, first house: thatched, one storey.
+W = 6.5
+D = 6.0
+H = 3.6
+DX = -1.0
+DOORW = 1.0
+WX = 1.6
+W2 = 0
+WX2 = 0
+SYR = -1.0
+SYL = 0.9
+UPPER = 0
+TIMBER = 1
+CHIM = 1
+COURSES = 3
+RT = 0.3
+LIP = 0.12
+BENCH = 0
+LAMP = 1
+LSIDE = -1
+WOODPILE = 1
+BUTT = 0
+#use _house.sculta

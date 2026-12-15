@@ -4,8 +4,9 @@ You are Pudding, the horse. Sir Osric the Unhesitating rides on your back and ch
 anything that looks like a monster. Get him to Lower Puddle alive and let him take the credit.
 
 A 3D game for Windows PC, made with the Godot engine (4.7) in GDScript. Everything in it is
-made in code: the models and animation are built from simple shapes at start-up, and the sound
-and music are synthesised by a script, so there is no art or audio to license.
+made in code: the characters and animation are built from simple shapes at start-up, the
+buildings and props are written as small model scripts, and the sound and music are
+synthesised by a script, so there is no art or audio to license.
 
 ## Play
 
@@ -16,23 +17,35 @@ run it from the Godot editor.
 - Settings and progress are saved per Windows user
   (`%APPDATA%\Godot\app_userdata\The Knight's Horse`).
 
-## Controls (all rebindable in Settings > Controls)
+## Controls
 
-| Key | Action |
+Keyboard and mouse work the way they do in World of Warcraft. Keys can be changed in
+Settings > Controls.
+
+| Input | Action |
 | --- | --- |
-| W A S D / arrows | Move (relative to the camera) |
-| Shift | Gallop (uses stamina) |
+| W / S | Walk on / slow down, then back up |
+| A / D | Turn the horse (the camera turns with it) |
+| Left mouse drag | Look around; the horse carries on |
+| Right mouse drag | Steer: the horse turns to face where you look. A / D sidestep |
+| Both mouse buttons | Walk on |
+| Mouse wheel | Zoom |
+| NumLock or R | Keep going (toggle) |
+| Shift | Gallop (uses stamina; swims harder in deep water) |
 | C | Walk quietly |
-| Space | Jump |
-| F / left click | Kick (behind you) |
+| Space | Jump (a clean jump over a fence or rock earns a little Glory) |
+| F | Kick: front hooves or back, whichever end is nearer the target |
 | E | Eat / drink |
 | Q | Whinny (hurries Sir Osric back, startles brigands) |
 | B (hold) | Buck him off |
-| Right mouse drag, wheel | Look around, zoom |
 | Esc / P | Pause |
 
-Gamepads work too: left stick move, right stick look, A jump, X kick, Y eat, B whinny,
-RT gallop, LT walk, LB buck, Start pause.
+Gamepad: left stick moves (relative to the camera), right stick looks, A jump, X kick, Y eat,
+B whinny, RT gallop, LT walk, LB buck, L3 keep going, Start pause.
+
+The river has a current (it runs towards the ford). The horse wades, then swims; with Sir
+Osric aboard a bar fills while it swims, and he goes under if it fills. Cross by the bridge,
+the ford, or a hard swim.
 
 ## Run and build
 
@@ -63,6 +76,15 @@ The result is a single file, `build\TheKnightsHorse.exe`, that can be copied any
 - `audio\*.wav` are generated. To change a sound, edit `tools\bake_audio.gd`, then run
   `"$G" --headless --path . --script res://tools/bake_audio.gd` and `"$G" --headless --path . --import`.
 - `icon.png` is drawn by `tools\make_icon.gd`.
+- `models\*.glb` (windmill, bridge, houses, stable, town gate, well, market stalls and other
+  props) are generated from the text sources in `models_src\*.sculta` with
+  [Sculta](https://github.com/wrong-nebula/sculta). You only need Sculta and Node.js to change
+  a model, not to play or build the game: install the `sculta-3d` package somewhere outside
+  this folder, set the environment variable `SCULTA` to the path of its `bin/sculta.mjs`, then
+  run `"$G" --headless --path . --script res://tools/build_models.gd` and
+  `"$G" --headless --path . --import`. `scripts\gfx\models.gd` loads the results into the level.
+- The river is `scripts\world\river.gd` (rocks, foam, lilies, fish, splashes) and
+  `shaders\water*.gdshader`; the flow and depth come from `scripts\world\terrain.gd`.
 
 ## Test tools
 
@@ -73,14 +95,16 @@ A bot plays the game through the same input actions a player uses and logs what 
 ```
 
 Scenarios: `full` (the whole chapter), `misc` (eat, buck, remount, pause), `windmill` (lose to
-it), `river` (the swim), `bridge`, `idle`, `boot` (starts fullscreen, switches to a window and
-back; run it without `--windowed`). `--ephemeral` keeps a test run away from your saved
+it), `river` (sink, swim across, ford), `mouse` (camera and mouse controls, with pretend mouse
+events), `strike` (front and back kicks, jump reward), `bridge`, `idle`, `boot` (starts
+fullscreen, switches to a window and back; run it without `--windowed`). `--ephemeral` keeps a test run away from your saved
 settings and progress.
 
 `test\*.tscn` are per-module tests (`audio_test` prints how loud every sound is in the final
 mix). The `test\*_ref.json` files hold reference numbers recorded from the first prototype of
-the game; the tests check the horse, player, camera and world against them.
+the game; the tests check the horse and the world against them.
 
 ## Status
 
-One playable chapter. Still to rework: the camera, the gameplay feel, and the river.
+One playable chapter. The camera and controls, the river and the buildings have been reworked
+since the first version; all of it still needs playing by people other than the test bot.

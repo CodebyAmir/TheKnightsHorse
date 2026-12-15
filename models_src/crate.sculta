@@ -1,0 +1,11 @@
+# A slatted crate, 0.7 each way: corner posts, boards with gaps, a diagonal on two sides, a loose lid.
+#use _palette.sculta
+S = 0.7
+inner = wood_dark(box(S - 0.1, S - 0.1, S - 0.08, at=(0, 0, S / 2 - 0.01)))
+def slats(y) = [box(S, 0.03, 0.19, at=(0, y, 0.11 + 0.235 * i)) for i in range(3)]
+sides = wood_light(union(slats(-S / 2 + 0.015) + slats(S / 2 - 0.015) + [b | rot(0, 0, 90) for b in slats(-S / 2 + 0.015)] + [b | rot(0, 0, 90) for b in slats(S / 2 - 0.015)]))
+corners = wood(union([box(0.07, 0.07, S, at=((2 * (i % 2) - 1) * (S / 2 - 0.02), (2 * (i // 2) - 1) * (S / 2 - 0.02), S / 2)) for i in range(4)]))
+braces = wood(union([box(0.08, 0.025, 0.86, at=(0, -S / 2 - 0.012, S / 2), rot=(0, 45, 0)), box(0.025, 0.08, 0.86, at=(S / 2 + 0.012, 0, S / 2), rot=(45, 0, 0))]))
+lid = union([wood_light(box(S + 0.04, 0.2, 0.035, at=(0, -0.24 + 0.24 * i, S + 0.02), rot=(0, 0, 0))) for i in range(3)]
+  + [wood(box(0.07, S, 0.03, at=(-0.2, 0, S + 0.05))), wood(box(0.07, S, 0.03, at=(0.2, 0, S + 0.05)))]) | rot(0, 0, 9)
+nails = iron(union([box(0.025, 0.025, 0.02, at=(-0.2 + 0.4 * (i % 2), -0.24 + 0.24 * (i // 2), S + 0.068)) for i in range(6)])) | rot(0, 0, 9)

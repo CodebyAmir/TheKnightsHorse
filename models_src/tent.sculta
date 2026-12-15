@@ -1,0 +1,20 @@
+# A ridge tent, 3.2 wide, 2.1 high, 3.6 long; the door is at -Y. The game repaints the
+# cloth ("canvas", with "canvas2" a shade darker).
+#use _palette.sculta
+def cloth_a(m) = m | mat("canvas", color=(0.42, 0.48, 0.31))
+def cloth_b(m) = m | mat("canvas2", color=(0.37, 0.42, 0.27))
+A = 52.7
+# each slope in three lengths of cloth
+def slope(s) = union([cloth_a(box(2.7, 1.22, 0.04, at=(s * 0.81, -1.2, 1.04), rot=(0, s * A, 0))), cloth_b(box(2.7, 1.2, 0.04, at=(s * 0.8, 0, 1.05), rot=(0, s * A, 0))), cloth_a(box(2.7, 1.22, 0.04, at=(s * 0.81, 1.2, 1.04), rot=(0, s * A, 0)))])
+slopes = union([slope(-1), slope(1)])
+back = cloth_b(extrude2d([(-1.56, 0), (1.56, 0), (0, 2.05)], -0.02, 0.02) | rot(90, 0, 0) | move(0, 1.76, 0))
+front = cloth_b(union([extrude2d([(-1.56, 0), (-0.5, 0), (0, 1.5), (0, 2.05)], -0.02, 0.02) | rot(90, 0, 0) | move(0, -1.76, 0), extrude2d([(0.5, 0), (1.56, 0), (0, 2.05), (0, 1.5)], -0.02, 0.02) | rot(90, 0, 0) | move(0, -1.76, 0)]))
+# the door flaps, tied back
+flaps = cloth_a(union([extrude2d([(0, 0), (0.34, 0), (0.42, 1.2)], -0.02, 0.02) | rot(90, 0, -38) | move(-0.5, -1.79, 0), extrude2d([(-0.34, 0), (0, 0), (-0.42, 1.2)], -0.02, 0.02) | rot(90, 0, 38) | move(0.5, -1.79, 0)]))
+poles = wood_dark(union([box(0.08, 0.08, 2.24, at=(0, -1.83, 1.12)), box(0.08, 0.08, 2.24, at=(0, 1.83, 1.12)), cyl(0.045, 4.0, segs=6, axis=y, at=(0, 0, 2.14))]))
+ground = dark(box(2.7, 3.4, 0.03, at=(0, 0, 0.015)))
+bedroll = union([cloth(cyl(0.15, 0.8, segs=7, axis=x, at=(0.1, -0.9, 0.17))), mat(box(0.9, 1.6, 0.06, at=(-0.55, 0.3, 0.06)), "blanket", color=(0.55, 0.42, 0.3)), rope(cyl(0.155, 0.04, segs=7, axis=x, at=(-0.12, -0.9, 0.17))), rope(cyl(0.155, 0.04, segs=7, axis=x, at=(0.32, -0.9, 0.17)))])
+pegs = wood_light(union([box(0.05, 0.05, 0.3, at=(1.74, -1.5 + 1.0 * i, 0.1), rot=(0, -25, 0)) for i in range(4)] + [box(0.05, 0.05, 0.3, at=(-1.74, -1.5 + 1.0 * i, 0.1), rot=(0, 25, 0)) for i in range(4)]
+  + [box(0.05, 0.05, 0.3, at=(0.8 * (2 * (i % 2) - 1), 2.5 * (2 * (i // 2) - 1), 0.1), rot=(25 * (2 * (i // 2) - 1), 0, 0)) for i in range(4)]))
+guys = rope(union([tube([(0, 1.98 * (2 * (i // 2) - 1), 2.12), (0.8 * (2 * (i % 2) - 1), 2.5 * (2 * (i // 2) - 1), 0.12)], r=0.015, segs=6) for i in range(4)]))
+patch = mat(box(0.5, 0.45, 0.05, at=(0.95, 0.5, 0.86), rot=(0, A, 0)), "patch", color=(0.62, 0.52, 0.36))

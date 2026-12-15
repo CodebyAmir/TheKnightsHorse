@@ -1,0 +1,23 @@
+# Lower Puddle, east side, second house: tiled, two storeys.
+W = 7.0
+D = 6.0
+H = 4.4
+DX = 1.0
+DOORW = 1.0
+WX = -1.8
+W2 = 0
+WX2 = 0
+SYR = 0.8
+SYL = -0.9
+UPPER = 1
+TIMBER = 1
+CHIM = 1
+COURSES = 6
+RT = 0.12
+LIP = 0.07
+BENCH = 1
+LAMP = 1
+LSIDE = 1
+WOODPILE = 0
+BUTT = 1
+#use _house.sculta

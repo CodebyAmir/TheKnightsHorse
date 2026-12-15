@@ -1,0 +1,13 @@
+# The bandits' campfire: a ring of stones, ash, a cone of charred logs. The flames and
+# the light are the game's. Nothing stands higher than the old one (it can be jumped).
+#use _palette.sculta
+def char(m) = m | mat("char", color=(0.29, 0.208, 0.141))
+ring_a = stone(union([icosphere(0.17 + 0.03 * (i % 3), subdiv=1) | scale(1.15, 0.9, 0.72) | rot(0, 0, 80 * i + 20) | move(0.64 * cos(rad(80 * i)), 0.64 * sin(rad(80 * i)), 0.09) for i in range(5)]))
+ring_b = stone_dark(union([icosphere(0.16 + 0.035 * (i % 2), subdiv=1) | scale(1.0, 1.2, 0.7) | rot(0, 0, 80 * i + 70) | move(0.62 * cos(rad(80 * i + 40)), 0.62 * sin(rad(80 * i + 40)), 0.08) for i in range(4)]))
+ash = mat(cyl(0.5, 0.05, segs=9, at=(0, 0, 0.03)), "ash", color=(0.165, 0.129, 0.11))
+grey_ash = mat(cyl(0.3, 0.03, segs=7, at=(0.05, -0.03, 0.06)), "ash2", color=(0.42, 0.40, 0.38))
+logs = char(union([cyl(0.065 + 0.008 * (i % 2), 0.92, segs=6, at=(0, 0, 0)) | rot(52, 0, 0) | move(0, 0.27, 0.3) | rot(0, 0, 72 * i + 8) for i in range(5)]))
+ends = cut_wood(union([cyl(0.05, 0.02, segs=6, at=(0, 0, -0.465)) | rot(52, 0, 0) | move(0, 0.27, 0.3) | rot(0, 0, 72 * i + 8) for i in range(5)]))
+embers = orange(union([box(0.07, 0.06, 0.05, at=(0.2 * cos(rad(100 * i)), 0.2 * sin(rad(100 * i)), 0.08), rot=(0, 0, 37 * i)) for i in range(4)]))
+# a half-burnt log across the ring and a little stack of kindling inside the stones' line
+spare = union([trunk(cyl(0.07, 0.6, segs=6, axis=x, at=(0.1, -0.62, 0.22), rot=(0, 0, 12))), cut_wood(cyl(0.055, 0.61, segs=6, axis=x, at=(0.1, -0.62, 0.22), rot=(0, 0, 12)))])

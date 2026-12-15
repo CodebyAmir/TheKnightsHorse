@@ -1,0 +1,23 @@
+# Lower Puddle, east side, third house: slate, one storey.
+W = 6.0
+D = 5.5
+H = 3.3
+DX = -0.7
+DOORW = 1.0
+WX = 1.5
+W2 = 0
+WX2 = 0
+SYR = -0.6
+SYL = -0.7
+UPPER = 0
+TIMBER = 1
+CHIM = 1
+COURSES = 7
+RT = 0.09
+LIP = 0.05
+BENCH = 0
+LAMP = 0
+LSIDE = -1
+WOODPILE = 1
+BUTT = 1
+#use _house.sculta

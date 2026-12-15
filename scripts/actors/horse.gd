@@ -20,9 +20,10 @@ const LEATHER_DARK := 0x4f2f1a
 const CLOTH := 0x8c2f39
 const GOLD := 0xe2b84a
 
-## HorseAction: 'kick' | 'buck' | 'whinny' | 'shake' | 'hit' | 'nod' | 'refuse' | 'paw' | 'snort'
+## HorseAction: 'kick' | 'strike' | 'buck' | 'whinny' | 'shake' | 'hit' | 'nod' | 'refuse' | 'paw' | 'snort'
+## ('kick' fires the back hooves; 'strike' rears and brings the front ones down.)
 const ACTION_DUR := {
-	"kick": 0.62, "buck": 0.8, "whinny": 1.25, "shake": 1.0, "hit": 0.5, "nod": 0.6, "refuse": 0.9, "paw": 1.3, "snort": 0.5,
+	"kick": 0.62, "strike": 0.74, "buck": 0.8, "whinny": 1.25, "shake": 1.0, "hit": 0.5, "nod": 0.6, "refuse": 0.9, "paw": 1.3, "snort": 0.5,
 }
 
 const GAITS := {
@@ -170,6 +171,7 @@ class Horse:
 	var w_gallop := 0.0
 	var air_w := 0.0
 	var rear_w := 0.0
+	var swim_w := 0.0
 	var eat_w := 0.0
 	var land := M.Spring.new(170, 13)
 	var pitch := 0.0
@@ -431,7 +433,7 @@ class Horse:
 		action_t = 0.0
 
 	func busy() -> bool:
-		return action == "kick" or action == "buck"
+		return action == "kick" or action == "strike" or action == "buck"
 
 	func current_action():
 		return action
@@ -494,6 +496,8 @@ class Horse:
 		air_w = M.damp(air_w, 0.0 if d_grounded else 1.0, 16 if d_grounded else 22, dt)
 		rear_w = M.damp(rear_w, 1.0 if d_rearing else 0.0, 7, dt)
 		eat_w = M.damp(eat_w, 1.0 if d_eating else 0.0, 5, dt)
+		# Out of its depth: the horse swims, legs paddling, head held high.
+		swim_w = M.damp(swim_w, M.sstep(0.95, 1.3, d.water) if d_grounded else 0.0, 5, dt)
 
 		var g_walk: Dictionary = GAITS.walk
 		var g_trot: Dictionary = GAITS.trot
@@ -524,6 +528,10 @@ class Horse:
 		var kick_w := M.windowed(at, 0, 0.12, 0.72, 1) if act == "kick" else 0.0
 		var kick_wind := M.windowed(at, 0, 0.14, 0.2, 0.3) if act == "kick" else 0.0
 		var kick_strike := M.windowed(at, 0.2, 0.34, 0.5, 0.78) if act == "kick" else 0.0
+		# Strike: up on the hind legs, then both front hooves come down hard.
+		var strike_w := M.windowed(at, 0, 0.2, 0.6, 1) if act == "strike" else 0.0
+		var strike_hit := M.windowed(at, 0.34, 0.46, 0.6, 0.8) if act == "strike" else 0.0
+		var rear_amt := maxf(rear_w, strike_w * 0.62)
 		var buck_w := absf(sin(at * PI * 2.0)) * M.windowed(at, 0, 0.1, 0.8, 1) if act == "buck" else 0.0
 		var whinny_w := M.windowed(at, 0, 0.15, 0.75, 1) if act == "whinny" else 0.0
 		var shake_w := M.windowed(at, 0, 0.15, 0.7, 1) if act == "shake" else 0.0
@@ -580,7 +588,7 @@ class Horse:
 			fet *= move
 
 			# Footfall: tell the game so it can play a clop and kick up dust.
-			if move > 0.4 and d_grounded and stance and not leg.stance:
+			if move > 0.4 and d_grounded and stance and not leg.stance and swim_w < 0.5:
 				if on_step != null:
 					on_step.call(i, 0.45 + w_trot * 0.3 + w_gallop * 0.55)
 			leg.stance = stance
@@ -618,15 +626,26 @@ class Horse:
 				swing = lerpf(swing, -0.95, buck_w)
 				flex = lerpf(flex, 0.2, buck_w)
 
+			# Swimming: a steady dog-paddle under the surface.
+			if swim_w > 0.01:
+				var pad := t * 5.2 + i * PI * 0.5
+				swing = lerpf(swing, sin(pad) * 0.5 + (0.15 if not leg.hind else -0.1), swim_w)
+				flex = lerpf(flex, 0.75 + cos(pad) * 0.45, swim_w)
+				fet = lerpf(fet, 0.3, swim_w)
+
 			# Rearing: back legs stay planted, front legs paw the air.
-			if rear_w > 0.01:
+			if rear_amt > 0.01:
 				if leg.hind:
-					swing = lerpf(swing, -0.78, rear_w)
-					flex = lerpf(flex, 0.35, rear_w)
+					swing = lerpf(swing, -0.78, rear_amt)
+					flex = lerpf(flex, 0.35, rear_amt)
+				elif strike_w > 0.0:
+					# Gathered up, then thrown straight out in front.
+					swing = lerpf(swing, lerpf(0.9, 1.45, strike_hit), strike_w)
+					flex = lerpf(flex, lerpf(1.45, 0.12, strike_hit), strike_w)
 				else:
 					var paw := sin(t * 9.0 + i * PI)
-					swing = lerpf(swing, 0.85 + paw * 0.3, rear_w)
-					flex = lerpf(flex, 1.25 + paw * 0.4, rear_w)
+					swing = lerpf(swing, 0.85 + paw * 0.3, rear_amt)
+					flex = lerpf(flex, 1.25 + paw * 0.4, rear_amt)
 
 			# Grazing stance: one front foot forward, one back.
 			if eat_w > 0.01 and not leg.hind:
@@ -656,7 +675,8 @@ class Horse:
 		var lean := clampf(-d_accel * 0.012, -0.12, 0.12)
 		var target_pitch := slope + lean + gait_pitch
 		target_pitch += -0.3 * clampf(d_vy / 5.0, -1, 1) * air_w
-		target_pitch += 0.36 * kick_w + 0.5 * buck_w - 0.92 * rear_w + 0.13 * eat_w
+		target_pitch += 0.36 * kick_w + 0.5 * buck_w - 0.92 * rear_amt + 0.13 * eat_w
+		target_pitch += 0.3 * strike_hit - 0.1 * swim_w
 		pitch = M.damp(pitch, target_pitch, 14, dt)
 		var target_roll: float = clampf(-d_turn * 0.07 * M.clamp01(speed / 6.0), -0.2, 0.2) + atan(d.slope_roll) * 0.6 \
 			+ (0.04 if rest_leg == 2 else (-0.04 if rest_leg == 3 else 0.0)) * rest_w \
@@ -668,8 +688,9 @@ class Horse:
 		barrel.scale = Vector3(0.96 + breath * lerpf(0.012, 0.03, d_tired), 1.0 + breath * lerpf(0.008, 0.02, d_tired), 1)
 
 		body.position.y = BODY_Y + bob + land.x * 0.09 \
-			+ 0.42 * rear_w + 0.2 * buck_w + 0.05 * kick_strike - 0.05 * eat_w - 0.02 * rest_w
-		body.position.z = -0.25 * rear_w
+			+ 0.42 * rear_amt + 0.2 * buck_w + 0.05 * kick_strike - 0.05 * eat_w - 0.02 * rest_w \
+			+ sin(t * 2.3) * 0.05 * swim_w
+		body.position.z = -0.25 * rear_amt + 0.2 * strike_hit
 		body.rotation.x = pitch
 		body.rotation.z = roll
 
@@ -700,7 +721,7 @@ class Horse:
 			+ sin(ph * TAU + 2.2) * 0.13 * w_gallop) * move
 		head_bob.update(nod, dt)
 		var neck_x := 0.06 + head_bob.x + 0.34 * w_gallop * move - 0.16 * d_alert + look_pitch * 0.5
-		neck_x += -0.32 * kick_w * 0.0 + 0.55 * buck_w - 0.5 * whinny_w - 0.25 * rear_w + 0.3 * nod_w + 0.14 * snort_w - 0.2 * hit_w
+		neck_x += -0.32 * kick_w * 0.0 + 0.55 * buck_w - 0.5 * whinny_w - 0.25 * rear_amt - 0.38 * swim_w + 0.3 * nod_w + 0.14 * snort_w - 0.2 * hit_w
 		neck_x -= pitch * 0.55  # keep the head level when the body tips
 		var neck2_x := 0.02 + look_pitch * 0.3 + 0.18 * w_gallop * move
 		var head_x := -0.05 - 0.22 * w_gallop * move + look_pitch * 0.3 - 0.5 * whinny_w + 0.25 * nod_w - 0.12 * d_alert + 0.2 * snort_w
@@ -716,7 +737,7 @@ class Horse:
 		jaw.rotation.x = 0.02 + maxf(0.0, chew) * 0.16 * eat_w + 0.42 * whinny_w + 0.08 * snort_w
 
 		# ---- ears: forward when curious, pinned when annoyed, plus little flicks
-		ear_back = M.damp(ear_back, M.clamp01(d_annoyed + hit_w + refuse_w * 0.8 + kick_w * 0.7), 8, dt)
+		ear_back = M.damp(ear_back, M.clamp01(d_annoyed + hit_w + refuse_w * 0.8 + kick_w * 0.7 + strike_w * 0.7), 8, dt)
 		flick_t -= dt
 		if flick_t <= 0.0:
 			flick_t = 1.5 + randf() * 4.0
@@ -753,7 +774,7 @@ class Horse:
 		var swishing := sin(t * 9.0) * 0.55 * sin(swish * PI) * idle
 		var side := tail_side.update(d_turn * 0.22 + swishing + sin(t * 1.3) * 0.06 + sin(t * 30.0) * 0.4 * shake_w, dt)
 		var lift := tail_lift.update(
-			0.02 + 0.5 * w_gallop * move + 0.2 * w_trot * move + 0.9 * kick_w + 0.9 * buck_w + 0.5 * whinny_w
+			0.02 + 0.5 * w_gallop * move + 0.2 * w_trot * move + 0.9 * kick_w + 0.9 * buck_w + 0.5 * whinny_w + 0.4 * strike_w + 0.45 * swim_w
 			+ bob * 2.0 + clampf(-d_vy * 0.08, -0.3, 0.5) * air_w, dt)
 		for i in tail.size():
 			var f := 1.0 if i == 0 else 0.55

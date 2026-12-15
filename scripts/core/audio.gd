@@ -27,10 +27,13 @@ var _fades := {}
 
 var _wind: AudioStreamPlayer
 var _river: AudioStreamPlayer
+var _rapids: AudioStreamPlayer
 var _wind_target := 0.0
 var _river_target := 0.0
 var _wind_gain := 0.0
 var _river_gain := 0.0
+var _rapids_target := 0.0
+var _rapids_gain := 0.0
 var _ambience_on := false
 var _bird_timer := 3.0
 var _time := 0.0
@@ -50,6 +53,7 @@ func _ready() -> void:
 		_music.append(p)
 	_wind = _loop_player("wind_loop")
 	_river = _loop_player("river_loop")
+	_rapids = _loop_player("rapids_loop")
 	apply_volumes()
 	Settings.on_change(apply_volumes)
 	# Something to hear from the first second: the calm theme plays under the title screen.
@@ -205,8 +209,27 @@ func rustle() -> void:
 	_play("rustle", 1.0, _vary(0.06))
 
 
+## Small splashes are one quick slap; from about 0.9 up it is a whole horse going in.
 func splash(power := 1.0) -> void:
-	_play("splash", clampf(power, 0.0, 1.4), _vary())
+	if power >= 0.9:
+		_play("plunge_%d" % (randi() % 3), clampf(power * 0.85, 0.0, 1.3), _vary(0.05))
+	else:
+		_play("splash", clampf(power, 0.0, 1.4), _vary())
+
+
+## One swimming stroke, or a leg pushed through deep water.
+func slosh(power := 1.0, pan := 0.0) -> void:
+	_play("slosh_%d" % (randi() % 4), clampf(power, 0.0, 1.5), _vary(0.07), "SFX", pan)
+
+
+## A drop of water falling off a wet horse.
+func drip(pan := 0.0) -> void:
+	_play("drip_%d" % (randi() % 4), randf_range(0.6, 1.0), _vary(0.1), "SFX", pan)
+
+
+## A fish landing; `gain` falls off with distance.
+func plop(gain := 1.0) -> void:
+	_play("plop", clampf(gain, 0.0, 1.0), _vary(0.08))
 
 
 func squawk(pan := 0.0) -> void:
@@ -285,13 +308,19 @@ func start_ambience() -> void:
 	_ambience_on = true
 	_wind.play()
 	_river.play(0.7)
+	_rapids.play(1.9)
 	_wind_target = 0.0
 	_river_target = 0.0
+	_rapids_target = 0.0
 
 
-## 0 = far from the river, 1 = standing in it.
-func set_river(nearness: float) -> void:
-	_river_target = clampf(nearness, 0.0, 1.0)
+## nearness: 0 = far from the river, 1 = standing in it.
+## rapids: 0 = an ordinary stretch, 1 = beside the white water, which roars over the babble.
+func set_river(nearness: float, rapids := 0.0) -> void:
+	nearness = clampf(nearness, 0.0, 1.0)
+	rapids = clampf(rapids, 0.0, 1.0)
+	_river_target = nearness * (1.0 - 0.45 * rapids)
+	_rapids_target = nearness * rapids
 
 
 ## Wind gets louder the faster you gallop.
@@ -372,4 +401,6 @@ func _process(dt: float) -> void:
 		_wind_gain += (wind - _wind_gain) * k
 		_river_gain += (_river_target * 0.6 - _river_gain) * k
 		_wind.volume_db = linear_to_db(maxf(_wind_gain, 0.0001))
+		_rapids_gain += (_rapids_target * 0.7 - _rapids_gain) * k
 		_river.volume_db = linear_to_db(maxf(_river_gain, 0.0001))
+		_rapids.volume_db = linear_to_db(maxf(_rapids_gain, 0.0001))

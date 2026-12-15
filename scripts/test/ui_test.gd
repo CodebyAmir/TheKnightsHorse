@@ -356,7 +356,8 @@ func _logic() -> void:
 			has_mouse = true
 		if e is InputEventJoypadButton and e.button_index == JOY_BUTTON_X:
 			has_pad = true
-	_check("kh_kick has left mouse and pad X", has_mouse and has_pad)
+	# The left button is the camera now, so it must not also kick.
+	_check("kh_kick has pad X and no mouse button", has_pad and not has_mouse)
 	_check("ui_up accepts W", _has_key("ui_up", KEY_W))
 	_check("labels", Controls.label("jump") == "Space" and Controls.move_label() == "W A S D" and Controls.key_label("Up") == "↑" and Controls.key_label("MouseLeft") == "Left click" and Controls.label("pause") == "Esc",
 		[Controls.label("jump"), Controls.move_label(), Controls.label("pause")])
@@ -564,7 +565,7 @@ func _logic() -> void:
 		await _act("ui_down")
 	_check("down past the grid -> Done", _focus_id() == "back", _focus_id())
 	await _act("ui_up")
-	_check("up -> last row of the grid", _focus_id() == "bind-buck-0", _focus_id())
+	_check("up -> last row of the grid", _focus_id() == "bind-pause-0", _focus_id())
 	await _act("ui_down")
 	await _act("ui_right")
 	await _act("ui_accept")

@@ -1,0 +1,29 @@
+# The village well: a ring of dressed stones, a windlass under a little tiled roof, a bucket.
+# The game's collider is a circle of 1.4. The windlass runs along X.
+#use _palette.sculta
+# two courses of ten blocks, the upper one breaking joint, on a darker core; coping stones on top
+core = stone_dark(pipe(1.1, 0.86, 0.84, segs=10) | move(0, 0, 0.34))
+def ring(n, r, z, w, h, t, off) = [box(w, t, h, at=(r * cos(rad(360 * (i + off) / n)), r * sin(rad(360 * (i + off) / n)), z), rot=(0, 0, 360 * (i + off) / n + 90)) | bevel(vertical, 0.03) for i in range(n)]
+course_1 = stone(union(ring(10, 1.08, 0.2, 0.64, 0.42, 0.26, 0)))
+course_2 = stone_light(union(ring(10, 1.06, 0.62, 0.62, 0.36, 0.26, 0.5)))
+coping = stone(union(ring(8, 1.02, 0.87, 0.82, 0.12, 0.44, 0.25)))
+pool = dark(cyl(0.88, 0.1, segs=10, z0=0.3))
+surface = mat(cyl(0.87, 0.02, segs=10, z0=0.4), "deep", color=(0.173, 0.227, 0.267))
+# posts with knee braces carry the roof
+posts = wood_dark(union([box(0.17, 0.17, 2.5, at=(s * 1.0, 0, 1.75)) | bevel(vertical, 0.03) for s in [-1, 1]]
+  + [box(0.09, 0.1, 0.7, at=(-0.78, 0, 2.62), rot=(0, 40, 0)), box(0.09, 0.1, 0.7, at=(0.78, 0, 2.62), rot=(0, -40, 0))]
+  + [box(2.5, 0.14, 0.14, at=(0, 0, 2.93))]))
+# the windlass: a drum with rope wound on it, a crank
+windlass = union([wood(cyl(0.1, 1.84, segs=8, axis=x, at=(0, 0, 2.3))), rope(cyl(0.135, 0.5, segs=8, axis=x, at=(-0.05, 0, 2.3))),
+  iron(cyl(0.03, 0.3, segs=5, axis=x, at=(1.2, 0, 2.3))), iron(box(0.05, 0.05, 0.36, at=(1.33, 0, 2.14))), wood_light(cyl(0.035, 0.26, segs=5, axis=x, at=(1.46, 0, 1.98)))])
+line = rope(cyl(0.018, 0.92, segs=4, at=(-0.05, -0.12, 1.84)))
+bucket = union([wood(cone(0.14, 0.18, 0.3, segs=8) | move(-0.05, -0.12, 1.2)), iron(pipe(0.186, 0.176, 0.035, segs=8, at=(-0.05, -0.12, 1.28))), iron(pipe(0.162, 0.152, 0.035, segs=8, at=(-0.05, -0.12, 1.1))),
+  iron(tube([(-0.21, -0.12, 1.366), (-0.16, -0.12, 1.42), (-0.05, -0.12, 1.445), (0.06, -0.12, 1.42), (0.11, -0.12, 1.366)], r=0.012, segs=6))])
+# the roof: two tiled slopes, ridge along X
+def slope(s) = union([mat(box(2.9, 0.62, 0.07, at=(0, s * (0.26 + 0.42 * i), 3.36 - 0.215 * i - 0.005 * i), rot=(-s * 27, 0, 0)), "tile" + (i % 2), color=(0.710 - 0.07 * (i % 2), 0.333 - 0.04 * (i % 2), 0.235 - 0.025 * (i % 2))) for i in range(3)])
+roof = union([slope(-1), slope(1)])
+ridge = union([wood_dark(box(3.0, 0.16, 0.14, at=(0, 0, 3.47))), wood_dark(box(0.1, 2.3, 0.1, at=(-1.3, 0, 2.98))), wood_dark(box(0.1, 2.3, 0.1, at=(1.3, 0, 2.98)))])
+gables = wood(union([extrude2d([(-1.02, 0), (1.02, 0), (0, 0.5)], -0.03, 0.03) | rot(90, 0, 90) | move(s * 1.32, 0, 2.96) for s in [-1, 1]]))
+# a second bucket and a puddle of spilt water by the foot of the well
+spare = union([wood(cone(0.15, 0.19, 0.3, segs=8) | move(1.05, -0.78, 0.15)), iron(pipe(0.196, 0.186, 0.035, segs=8, at=(1.05, -0.78, 0.23))), iron(pipe(0.172, 0.162, 0.035, segs=8, at=(1.05, -0.78, 0.06)))])
+moss_tufts = moss(union([box(0.5, 0.1, 0.14, at=(1.2 * cos(rad(70 + 95 * i)), 1.2 * sin(rad(70 + 95 * i)), 0.06), rot=(0, 0, 160 + 95 * i)) for i in range(3)]))

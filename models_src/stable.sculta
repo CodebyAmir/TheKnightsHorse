@@ -1,0 +1,117 @@
+# Pudding's stable: two open stalls under a hay loft, thatched. The open front faces -Y.
+# 7.5 wide, 5 deep, walls 2.9 high (the game's collider covers the walls).
+# The game hangs the "PUDDING" name board in front of the left stall's head rail.
+W = 7.5
+D = 5.0
+H = 2.9
+HX = W / 2
+HY = D / 2
+def plank(m) = m | mat("plank", color=(0.608, 0.455, 0.278))
+def plank2(m) = m | mat("plank2", color=(0.56, 0.41, 0.25))
+def wood(m) = m | mat("wood", color=(0.541, 0.384, 0.220))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def wood_light(m) = m | mat("wood_light", color=(0.663, 0.486, 0.290))
+def thatch(m) = m | mat("thatch", color=(0.788, 0.659, 0.314))
+def thatch2(m) = m | mat("thatch2", color=(0.72, 0.59, 0.27))
+def hay(m) = m | mat("hay", color=(0.878, 0.753, 0.376))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def stone(m) = m | mat("stone", color=(0.663, 0.647, 0.604))
+def leather(m) = m | mat("leather", color=(0.35, 0.2, 0.12))
+def lamp(m) = m | mat("lamp", color=(1.0, 0.824, 0.478))
+
+# ---- board walls: separate boards with hairline gaps, alternately pale and dark
+NB = 21
+BW = W / NB
+back_wall = union([mat(box(BW - 0.014, 0.1, H + 0.35, at=(-HX + BW * (i + 0.5), HY - 0.05, H / 2 - 0.175)), "plank" + (i % 3), color=(0.608 - 0.03 * (i % 3), 0.455 - 0.025 * (i % 3), 0.278 - 0.015 * (i % 3))) for i in range(NB)])
+NS = 14
+SW = D / NS
+def side_wall(x) = union([mat(box(0.1, SW - 0.014, H + 0.35, at=(x, -HY + SW * (i + 0.5), H / 2 - 0.175)), "plank" + ((i + 1) % 3), color=(0.608 - 0.03 * ((i + 1) % 3), 0.455 - 0.025 * ((i + 1) % 3), 0.278 - 0.015 * ((i + 1) % 3))) for i in range(NS)])
+side_l = side_wall(-HX + 0.05)
+side_r = side_wall(HX - 0.05)
+# rails that hold the boards, outside
+rails = wood_dark(union([
+  box(W + 0.1, 0.08, 0.16, at=(0, HY + 0.03, 0.7)), box(W + 0.1, 0.08, 0.16, at=(0, HY + 0.03, 2.1)),
+  box(0.08, D, 0.16, at=(-HX - 0.03, 0, 0.7)), box(0.08, D, 0.16, at=(-HX - 0.03, 0, 2.1)),
+  box(0.08, D, 0.16, at=(HX + 0.03, 0, 0.7)), box(0.08, D, 0.16, at=(HX + 0.03, 0, 2.1))]))
+
+# ---- frame: posts, the front beam, knee braces, the stall divider
+posts = wood_dark(union(
+  [box(0.26, 0.26, H + 0.4, at=(x, -HY, H / 2 - 0.15)) | bevel(vertical, 0.04) for x in [-HX, 0, HX]]
+  + [box(0.22, 0.22, H + 0.4, at=(x, HY, H / 2 - 0.15)) for x in [-HX, HX]]))
+beams = wood_dark(union([
+  box(W + 0.5, 0.26, 0.26, at=(0, -HY, H)),
+  box(0.2, D + 0.3, 0.2, at=(-HX, 0, H)), box(0.2, D + 0.3, 0.2, at=(HX, 0, H)), box(0.2, D + 0.3, 0.2, at=(0, 0, H))]))
+braces = wood(union([box(0.1, 0.12, 0.95, at=(x + 0.36, -HY, H - 0.42), rot=(0, 42, 0)) for x in [-HX, 0]]
+  + [box(0.1, 0.12, 0.95, at=(x - 0.36, -HY, H - 0.42), rot=(0, -42, 0)) for x in [0, HX]]))
+divider = union([plank2(box(0.1, D * 0.86, 1.5, at=(0, 0.25, 0.75))), wood_dark(box(0.14, D * 0.86, 0.1, at=(0, 0.25, 1.52))),
+  wood_dark(box(0.14, 0.14, 1.6, at=(0, -1.85, 0.8)))])
+
+# ---- left stall: a half door, and the head rail the name board hangs from
+half_door = union(
+  [plank(box(0.29, 0.07, 1.08, at=(-3.15 + 0.3 * i, -HY + 0.04, 0.62))) for i in range(5)]
+  + [wood_dark(box(1.52, 0.04, 0.1, at=(-2.55, -HY - 0.018, 1.05))), wood_dark(box(1.52, 0.04, 0.1, at=(-2.55, -HY - 0.018, 0.2))),
+     wood_dark(box(1.28, 0.04, 0.1, at=(-2.55, -HY - 0.018, 0.625), rot=(0, 30, 0))),
+     iron(box(0.3, 0.03, 0.06, at=(-3.2, -HY - 0.055, 1.05))), iron(box(0.3, 0.03, 0.06, at=(-3.2, -HY - 0.055, 0.2))),
+     iron(box(0.16, 0.05, 0.05, at=(-1.84, -HY - 0.03, 0.75)))])
+head_rail = wood(box(W / 2 - 0.2, 0.1, 0.56, at=(-HX / 2, -HY + 0.07, 2.2)))
+
+# ---- hay loft: a floor of boards, hay, a ladder up to it
+loft = union([wood_light(box(BW * 3 - 0.02, D - 0.3, 0.08, at=(-HX + 0.2 + BW * 3 * (i + 0.5) * (W - 0.4) / W, 0, H - 0.01))) for i in range(7)])
+ladder = wood(union([box(0.07, 0.07, 3.1, at=(1.3, 1.55, 1.5), rot=(12, 0, 0)), box(0.07, 0.07, 3.1, at=(1.85, 1.55, 1.5), rot=(12, 0, 0))]
+  + [box(0.6, 0.05, 0.05, at=(1.575, 1.86 - 0.076 * i, 0.3 + 0.36 * i)) for i in range(8)]))
+hay_heaps = hay(union([
+  icosphere(1.0, subdiv=1) | scale(1.5, 1.2, 0.7) | move(-1.9, 0.6, H + 0.45),
+  icosphere(0.8, subdiv=1) | scale(1.3, 1.1, 0.6) | move(-0.2, 1.3, H + 0.3),
+  icosphere(0.9, subdiv=1) | scale(1.4, 1.2, 0.6) | move(1.7, 1.5, 0.3),
+  icosphere(0.8, subdiv=1) | scale(1.4, 1.2, 0.6) | move(-1.8, 1.4, 0.26)]))
+# a hay rack on the back wall of the right stall, a bucket, a pitchfork, tack on the wall
+rack = union([wood_dark(box(1.5, 0.08, 0.08, at=(1.9, 2.0, 1.55))), wood_dark(box(1.5, 0.08, 0.08, at=(1.9, 2.3, 0.95)))]
+  + [wood(box(0.04, 0.04, 0.72, at=(1.25 + 0.185 * i, 2.15, 1.25), rot=(-26, 0, 0))) for i in range(8)]
+  + [hay(icosphere(0.42, subdiv=0) | scale(1.5, 0.5, 0.7) | move(1.9, 2.22, 1.5))])
+bucket = union([wood(cone(0.16, 0.2, 0.3, segs=8) | move(3.0, -1.6, 0.15)), iron(pipe(0.206, 0.196, 0.04, segs=8, at=(3.0, -1.6, 0.24))), iron(pipe(0.182, 0.172, 0.04, segs=8, at=(3.0, -1.6, 0.06))),
+  mat(cyl(0.17, 0.02, segs=8, at=(3.0, -1.6, 0.313)), "water", color=(0.306, 0.655, 0.812)),
+  iron(tube([(2.8, -1.6, 0.33), (2.84, -1.6, 0.44), (3.0, -1.6, 0.5), (3.16, -1.6, 0.44), (3.2, -1.6, 0.33)], r=0.012, segs=6))])
+fork = union([wood_light(cyl(0.025, 1.9, segs=5, at=(-3.45, 1.2, 0.95), rot=(0, 9, 0))),
+  iron(box(0.03, 0.26, 0.03, at=(-3.3, 1.2, 1.9), rot=(0, 9, 0)))]
+  + [iron(box(0.02, 0.02, 0.32, at=(-3.275, 1.08 + 0.12 * i, 2.05), rot=(0, 9, 0))) for i in range(3)])
+tack = union([leather(torus(0.2, 0.035, segs=8, rings=4, at=(HX - 0.14, -0.6, 1.75), rot=(0, 90, 0))),
+  wood_dark(box(0.12, 0.1, 0.1, at=(HX - 0.14, -0.6, 1.98))),
+  leather(box(0.05, 0.04, 0.6, at=(HX - 0.13, -0.5, 1.45))), leather(box(0.05, 0.04, 0.5, at=(HX - 0.13, -0.72, 1.5))),
+  iron(torus(0.11, 0.025, segs=8, rings=4, at=(HX - 0.13, 0.5, 1.9), rot=(0, 90, 0)))])
+lantern = union([iron(box(0.04, 0.3, 0.04, at=(0, -HY - 0.26, 2.52))), iron(box(0.17, 0.17, 0.04, at=(0, -HY - 0.36, 2.42))),
+  lamp(box(0.13, 0.13, 0.18, at=(0, -HY - 0.36, 2.31))), iron(box(0.17, 0.17, 0.04, at=(0, -HY - 0.36, 2.2)))])
+
+# ---- thatched roof in three thick courses, gable boards in front and behind, a loft door full of hay
+EX = HX + 0.6
+RH = 2.2
+LS = sqrt(EX * EX + RH * RH)
+UX = -EX / LS
+UZ = RH / LS
+NX = RH / LS
+NZ = EX / LS
+EO = 0.25
+LT = LS + EO
+COURSES = 3
+CL = LT / COURSES
+RT = 0.3
+LIP = 0.13
+RD = D + 1.3
+def px(u, n) = EX + (u - EO) * UX + n * NX
+def pz(u, n) = H + (u - EO) * UZ + n * NZ
+def course(k) = extrude2d([(px(k * CL, RT + LIP), pz(k * CL, RT + LIP)), (px((k + 1) * CL, RT), pz((k + 1) * CL, RT)), (px((k + 1) * CL, 0), pz((k + 1) * CL, 0)), (px(k * CL, 0), pz(k * CL, 0))], -RD / 2, RD / 2) | rot(90, 0, 0)
+roof_a = thatch(union([course(0), course(2)])) | mirror(x)
+roof_b = thatch2(course(1)) | mirror(x)
+ridge = union([thatch2(box(0.7, RD + 0.1, 0.5, at=(0, 0, H + RH + 0.2), rot=(0, 45, 0))),
+  wood_dark(box(0.08, RD + 0.2, 0.08, at=(-0.42, 0, H + RH + 0.24))), wood_dark(box(0.08, RD + 0.2, 0.08, at=(0.42, 0, H + RH + 0.24)))])
+def zr(x) = H + RH * (1 - x / EX)
+def gable(y0, y1) = extrude2d([(-HX, H + 0.1), (HX, H + 0.1), (HX, zr(HX)), (0, H + RH), (-HX, zr(HX))], y0, y1) | rot(90, 0, 0)
+gable_back = plank2(gable(-HY, -HY + 0.1))
+gable_front = plank2(gable(HY - 0.1, HY) | cut(box(1.3, 1, 1.25, at=(0, -HY + 0.05, H + 0.78))))
+loft_door = union([hay(icosphere(0.7, subdiv=1) | scale(1.0, 0.5, 0.75) | move(0, -HY + 0.3, H + 0.55)),
+  wood_dark(box(1.5, 0.14, 0.12, at=(0, -HY + 0.03, H + 1.46))), wood_dark(box(0.12, 0.14, 1.3, at=(-0.7, -HY + 0.03, H + 0.78))), wood_dark(box(0.12, 0.14, 1.3, at=(0.7, -HY + 0.03, H + 0.78))),
+  wood_dark(box(0.14, 0.6, 0.14, at=(0, -HY - 0.2, H + 1.62))), iron(torus(0.07, 0.02, segs=6, rings=4, at=(0, -HY - 0.42, H + 1.5), rot=(0, 90, 0)))])
+barges = wood_dark(union([
+  extrude2d([(px(0.05, 0.02), pz(0.05, 0.02)), (px(LT, 0.02), pz(LT, 0.02)), (px(LT, -0.24), pz(LT, -0.24)), (px(0.05, -0.24), pz(0.05, -0.24))], RD / 2 - 0.1, RD / 2 - 0.03) | rot(90, 0, 0),
+  extrude2d([(px(0.05, 0.02), pz(0.05, 0.02)), (px(LT, 0.02), pz(LT, 0.02)), (px(LT, -0.24), pz(LT, -0.24)), (px(0.05, -0.24), pz(0.05, -0.24))], -RD / 2 + 0.03, -RD / 2 + 0.1) | rot(90, 0, 0)])) | mirror(x)
+# a mounting stone by the corner post
+kerb = stone(union([box(0.5, 0.4, 0.3, at=(-HX - 0.1, -HY - 0.1, 0.05)) | bevel(vertical, 0.06), box(0.44, 0.4, 0.28, at=(HX + 0.08, -HY - 0.1, 0.04)) | bevel(vertical, 0.06)]))

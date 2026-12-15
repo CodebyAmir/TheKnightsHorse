@@ -1,0 +1,191 @@
+# A timber-framed house, shared by every house_*.sculta: each of those sets the numbers
+# below and then says "#use _house.sculta".
+#
+#   W, D, H     width, depth and wall height (the game's collider is exactly W x D)
+#   DX          where the door is along the front wall;  DOORW its width
+#   WX          where the ground-floor front window is;  W2, WX2 a second one (W2 = 1) and where
+#   SYR, SYL    where the side windows are along the right (+x) and left walls
+#   UPPER       1 = two storeys: a floor beam, and windows upstairs
+#   TIMBER      1 = timber framing on the walls, 0 = plain
+#   CHIM        1 = chimney
+#   COURSES, RT, LIP   roof: number of courses per slope, thickness, how far each course stands proud
+#   BENCH, LAMP, WOODPILE, BUTT    0/1 extras;  LSIDE which side of the door the lamp hangs (-1 / 1)
+#
+# The gable with the door faces -Y. Materials "wall", "roof", "roof2" and "shutter" are
+# repainted by the game (props.gd, house()). z = 0 is 0.15 below the ground.
+
+def wall(m) = m | mat("wall", color=(0.918, 0.875, 0.776))
+def reveal(m) = m | mat("reveal", color=(0.66, 0.61, 0.52))
+def roof(m) = m | mat("roof", color=(0.710, 0.333, 0.235))
+def roof2(m) = m | mat("roof2", color=(0.64, 0.29, 0.21))
+def shutter(m) = m | mat("shutter", color=(0.290, 0.416, 0.353))
+def stone(m) = m | mat("stone", color=(0.663, 0.647, 0.604))
+def stone_dark(m) = m | mat("stone_dark", color=(0.525, 0.514, 0.478))
+def stone_light(m) = m | mat("stone_light", color=(0.769, 0.753, 0.702))
+def wood(m) = m | mat("wood", color=(0.541, 0.384, 0.220))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def wood_light(m) = m | mat("wood_light", color=(0.663, 0.486, 0.290))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def gold(m) = m | mat("gold", color=(0.886, 0.722, 0.290))
+def glass(m) = m | mat("glass", color=(0.17, 0.24, 0.32))
+def leaf(m) = m | mat("leaf", color=(0.373, 0.604, 0.235))
+def clay(m) = m | mat("clay", color=(0.71, 0.40, 0.28))
+def lamp(m) = m | mat("lamp", color=(1.0, 0.824, 0.478))
+
+HX = W / 2
+HY = D / 2
+Z0 = 0.3
+ZT = Z0 + H
+RH = max(1.5, 0.42 * W)
+EX = HX + 0.45
+LS = sqrt(EX * EX + RH * RH)
+UX = -EX / LS
+UZ = RH / LS
+NX = RH / LS
+NZ = EX / LS
+SLOPE = deg(atan(RH / EX))
+EO = 0.22
+LT = LS + EO
+CL = LT / COURSES
+RD = D + 0.8
+def px(u, n) = EX + (u - EO) * UX + n * NX
+def pz(u, n) = ZT + (u - EO) * UZ + n * NZ
+# Height of the underside of the roof above a point x across the house.
+def zr(x) = ZT + RH * (1 - x / EX)
+
+# Turn something built on a front wall (wall plane y = 0, outside towards -y) to another wall.
+def front(m, x, z) = m | move(x, -HY, z)
+def back(m, x, z) = m | rot(0, 0, 180) | move(x, HY, z)
+def right(m, y, z) = m | rot(0, 0, 90) | move(HX, y, z)
+def left(m, y, z) = m | rot(0, 0, -90) | move(-HX, y, z)
+
+# ---- heights
+# The door's lintel and the heads of the ground-floor windows line up under one rail.
+DZ = Z0 + 0.12 + 0.95
+WZ1 = DZ + 0.5
+FZ = max(DZ + 1.05, Z0 + H * 0.56)
+WZ2 = (FZ + ZT) / 2 + 0.06
+
+# ---- walls with their openings, the gable ends included
+_whole = box(0.8, 0.56, 0.9, at=(0, 0.1, 0))
+_dhole = box(DOORW, 0.56, 1.9, at=(0, 0.1, 0))
+_vhole = cyl(0.26, 0.5, segs=6, axis=y, at=(0, 0.1, 0))
+walls = wall(extrude2d([(-HX, Z0), (HX, Z0), (HX, zr(HX)), (0, ZT + RH), (-HX, zr(HX))], -HY, HY) | rot(90, 0, 0))
+  | cut(reveal(union(
+    [front(_dhole, DX, DZ), front(_whole, WX, WZ1), right(_whole, SYR, WZ1), left(_whole, SYL, WZ1), back(_whole, -WX, WZ1),
+     front(_vhole, 0, ZT + RH * 0.45), back(_vhole, 0, ZT + RH * 0.45)]
+    + [front(_whole, WX2, WZ1) for i in range(W2)]
+    + [front(_whole, -W * 0.24, WZ2) for i in range(UPPER)] + [front(_whole, W * 0.24, WZ2) for i in range(UPPER)]
+    + [right(_whole, -SYR, WZ2) for i in range(UPPER)] + [left(_whole, -SYL, WZ2) for i in range(UPPER)]
+    + [back(_whole, WX * 0.5, WZ2) for i in range(UPPER)])))
+
+footing = stone_dark(box(W + 0.34, D + 0.34, 0.92, at=(0, 0, -0.06)) | bevel(top_rim, 0.07))
+
+# ---- roof: courses lying on each other like big shingles, barge boards on the gables, a ridge log
+def course(k) = extrude2d([(px(k * CL, RT + LIP), pz(k * CL, RT + LIP)), (px((k + 1) * CL, RT), pz((k + 1) * CL, RT)), (px((k + 1) * CL, 0), pz((k + 1) * CL, 0)), (px(k * CL, 0), pz(k * CL, 0))], -RD / 2, RD / 2) | rot(90, 0, 0)
+roof_a = roof(union([course(2 * i) for i in range((COURSES + 1) // 2)])) | mirror(x)
+roof_b = roof2(union([course(2 * i + 1) for i in range(COURSES // 2)])) | mirror(x)
+def barge(y0, y1) = extrude2d([(px(0.05, 0.02), pz(0.05, 0.02)), (px(LT, 0.02), pz(LT, 0.02)), (px(LT, -0.24), pz(LT, -0.24)), (px(0.05, -0.24), pz(0.05, -0.24))], y0, y1) | rot(90, 0, 0)
+barges = wood_dark(union([barge(RD / 2 - 0.1, RD / 2 - 0.03), barge(-RD / 2 + 0.03, -RD / 2 + 0.1)])) | mirror(x)
+ridge = wood_dark(union([
+  box(0.3, RD + 0.16, 0.3, at=(0, 0, ZT + RH + RT * NZ + 0.02), rot=(0, 45, 0)),
+  box(0.14, 0.14, 0.7, at=(0, -RD / 2 + 0.065, ZT + RH + 0.22)),
+  box(0.14, 0.14, 0.7, at=(0, RD / 2 - 0.065, ZT + RH + 0.22))]))
+# Purlins poke out under the roof at both gables; rafter ends show along the eaves.
+purlins = wood(union([box(0.16, RD - 0.3, 0.16, at=(px(LT * 0.52, -0.1), 0, pz(LT * 0.52, -0.1))), box(0.16, RD - 0.3, 0.16, at=(px(EO + 0.1, -0.1), 0, pz(EO + 0.1, -0.1)))])) | mirror(x)
+NR = floor(D / 0.95)
+rafters = wood(union([box(0.6, 0.1, 0.12, at=(px(0.36, -0.07), -D / 2 + 0.3 + i * (D - 0.6) / NR, pz(0.36, -0.07)), rot=(0, SLOPE, 0)) for i in range(NR + 1)])) | mirror(x)
+
+# ---- timber frame
+T = 0.1
+def beam_x(x0, x1, z, h) = box(x1 - x0, T, h, at=((x0 + x1) / 2, 0, z))
+def front_frame(gap) = union([
+  beam_x(-HX, HX, Z0 + 0.1, 0.2) | cut(box(gap, 1, 1, at=(DX, 0, Z0 + 0.1))),
+  beam_x(-HX, HX, ZT - 0.08, 0.18),
+  beam_x(-HX - 0.02, HX + 0.02, FZ, 0.2),
+  box(0.12, T, ZT - FZ, at=(0, 0, (FZ + ZT) / 2)),
+  box(0.1, T, 1.2, at=(-HX + 0.5, 0, ZT - 0.55), rot=(0, 38, 0)), box(0.1, T, 1.2, at=(HX - 0.5, 0, ZT - 0.55), rot=(0, -38, 0)),
+  # the gable: tie beam, king post, two struts
+  beam_x(-HX, HX, ZT + 0.06, 0.16),
+  box(0.14, T, RH * 0.86, at=(0, 0, ZT + RH * 0.43)) | cut(cyl(0.34, 1, segs=6, axis=y, at=(0, 0, ZT + RH * 0.45))),
+  box(0.1, T, RH * 0.62, at=(-HX * 0.42, 0, ZT + RH * 0.3), rot=(0, -40, 0)), box(0.1, T, RH * 0.62, at=(HX * 0.42, 0, ZT + RH * 0.3), rot=(0, 40, 0))])
+def side_frame(sy) = union([
+  box(T, D, 0.2, at=(0, 0, Z0 + 0.1)), box(T, D, 0.18, at=(0, 0, ZT - 0.08)), box(T, D, 0.2, at=(0, 0, FZ)),
+  box(T, 0.12, H, at=(0, sy - 1.25, Z0 + H / 2)), box(T, 0.12, H, at=(0, sy + 1.25, Z0 + H / 2)),
+  box(T, 0.1, 1.2, at=(0, -HY + 0.5, ZT - 0.55), rot=(-38, 0, 0)), box(T, 0.1, 1.2, at=(0, HY - 0.5, ZT - 0.55), rot=(38, 0, 0))])
+_posts = union([box(0.2, 0.2, H, at=((2 * (i % 2) - 1) * HX, (2 * (i // 2) - 1) * HY, Z0 + H / 2)) for i in range(4)])
+frame = wood_dark(union([_posts]
+  + [front_frame(DOORW + 0.02) | move(0, -HY, 0) for i in range(TIMBER)]
+  + [front_frame(0.02) | rot(0, 0, 180) | move(0, HY, 0) for i in range(TIMBER)]
+  + [side_frame(SYR) | move(HX, 0, 0) for i in range(TIMBER)]
+  + [side_frame(SYL) | move(-HX, 0, 0) for i in range(TIMBER)]))
+
+# ---- a window: pane deep in its pocket, glazing bars, frame, shutters with ledges
+# (No piece touches another: joined solids are fused, which costs triangles at every seam.)
+_win = union([
+  glass(box(0.84, 0.04, 0.94, at=(0, 0.24, 0))),
+  wood_dark(box(0.05, 0.04, 0.9, at=(0, 0.19, 0))), wood_dark(box(0.8, 0.03, 0.05, at=(0, 0.152, 0.1))),
+  wood_dark(box(0.98, 0.16, 0.09, at=(0, 0.0, 0.497))), wood_dark(box(0.98, 0.2, 0.08, at=(0, -0.02, -0.492))),
+  wood_dark(box(0.09, 0.16, 0.9, at=(-0.445, 0.0, 0))), wood_dark(box(0.09, 0.16, 0.9, at=(0.445, 0.0, 0))),
+  shutter(box(0.36, 0.05, 0.92, at=(-0.68, -0.055, 0))), shutter(box(0.36, 0.05, 0.92, at=(0.68, -0.055, 0))),
+  wood_dark(box(0.36, 0.02, 0.07, at=(-0.68, -0.093, 0.3))), wood_dark(box(0.36, 0.02, 0.07, at=(-0.68, -0.093, -0.3))),
+  wood_dark(box(0.36, 0.02, 0.07, at=(0.68, -0.093, 0.3))), wood_dark(box(0.36, 0.02, 0.07, at=(0.68, -0.093, -0.3)))])
+# A flower box under it.
+_flowers = union([
+  wood(box(0.96, 0.24, 0.18, at=(0, -0.26, -0.66))),
+  leaf(box(0.86, 0.14, 0.066, at=(0, -0.26, -0.535))),
+  mat(icosphere(0.085, subdiv=0) | move(-0.3, -0.26, -0.41), "pink", color=(0.886, 0.333, 0.478)),
+  mat(icosphere(0.085, subdiv=0) | move(-0.1, -0.28, -0.4), "yellow", color=(0.949, 0.816, 0.290)),
+  mat(icosphere(0.085, subdiv=0) | move(0.1, -0.26, -0.41), "white", color=(1, 1, 1)),
+  mat(icosphere(0.085, subdiv=0) | move(0.3, -0.28, -0.4), "red", color=(0.851, 0.282, 0.184))])
+_vent = union([glass(cyl(0.3, 0.04, segs=6, axis=y, at=(0, 0.2, 0))), wood_dark(box(0.05, 0.05, 0.5, at=(0, 0.16, 0))), wood_dark(box(0.5, 0.05, 0.05, at=(0, 0.16, 0)))])
+windows = union(
+  [front(_win, WX, WZ1), front(_flowers, WX, WZ1), right(_win, SYR, WZ1), left(_win, SYL, WZ1), left(_flowers, SYL, WZ1), back(_win, -WX, WZ1),
+   front(_vent, 0, ZT + RH * 0.45), back(_vent, 0, ZT + RH * 0.45)]
+  + [front(_win, WX2, WZ1) for i in range(W2)]
+  + [front(_win, -W * 0.24, WZ2) for i in range(UPPER)] + [front(_win, W * 0.24, WZ2) for i in range(UPPER)]
+  + [front(_flowers, W * 0.24, WZ2) for i in range(UPPER)]
+  + [right(_win, -SYR, WZ2) for i in range(UPPER)] + [left(_win, -SYL, WZ2) for i in range(UPPER)]
+  + [back(_win, WX * 0.5, WZ2) for i in range(UPPER)])
+
+# ---- the door: planks, strap hinges, a knob, posts and a lintel, two stone steps
+NP = round(DOORW / 0.26)
+PW = DOORW / NP
+door = union(
+  [front(mat(box(PW - 0.015, 0.06, 1.88, at=(-DOORW / 2 + PW * (i + 0.5), 0.2, 0)), "door_" + (i % 2), color=(0.541 + 0.06 * (i % 2), 0.384 + 0.05 * (i % 2), 0.220 + 0.03 * (i % 2))), DX, DZ) for i in range(NP)]
+  + [front(union([
+    iron(box(DOORW * 0.62, 0.03, 0.08, at=(-DOORW * 0.16, 0.155, 0.62))), iron(box(DOORW * 0.62, 0.03, 0.08, at=(-DOORW * 0.16, 0.155, -0.62))),
+    gold(box(0.07, 0.07, 0.07, at=(DOORW / 2 - 0.16, 0.14, 0.0))),
+    wood_dark(box(0.16, 0.22, 2.0, at=(-DOORW / 2 - 0.08, 0.0, 0.05))), wood_dark(box(0.16, 0.22, 2.0, at=(DOORW / 2 + 0.08, 0.0, 0.05))),
+    wood_dark(box(DOORW + 0.56, 0.26, 0.2, at=(0, -0.01, 1.05)) | bevel(vertical, 0.04))]), DX, DZ)])
+steps = union([
+  stone_light(box(DOORW + 0.5, 0.5, 0.92, at=(DX, -HY - 0.25, -0.04)) | bevel(vertical, 0.05)),
+  stone(box(DOORW + 1.0, 0.5, 0.74, at=(DX, -HY - 0.6, -0.13)) | bevel(vertical, 0.05))])
+
+# ---- chimney: a stone stack through the roof, a cap, two clay pots
+CX = W * 0.27
+CY = D * 0.2
+CZ = ZT + RH + 0.55
+chimney = union([stone(box(0.01, 0.01, 0.01, at=(0, 0, ZT + 0.2)))]
+  + [stone(box(0.72, 0.72, CZ - zr(CX) + 0.5, at=(CX, CY, (CZ + zr(CX) - 0.5) / 2)) | bevel(vertical, 0.04)) for i in range(CHIM)]
+  + [stone_dark(box(0.88, 0.88, 0.14, at=(CX, CY, CZ + 0.05))) for i in range(CHIM)]
+  + [stone_light(box(0.78, 0.78, 0.1, at=(CX, CY, CZ - 0.5))) for i in range(CHIM)]
+  + [clay(cone(0.15, 0.11, 0.34, segs=6) | move(CX - 0.17, CY - 0.1, CZ + 0.28)) for i in range(CHIM)]
+  + [clay(cone(0.13, 0.1, 0.26, segs=6) | move(CX + 0.19, CY + 0.12, CZ + 0.24)) for i in range(CHIM)])
+
+# ---- extras
+BX = WX
+extras = union([wood(box(0.01, 0.01, 0.01, at=(0, 0, ZT + 0.2)))]
+  # a bench under the front window
+  + [front(union([wood_light(box(1.5, 0.36, 0.07, at=(0, -0.3, 0))), wood_dark(box(0.1, 0.3, 0.5, at=(-0.6, -0.3, -0.288))), wood_dark(box(0.1, 0.3, 0.5, at=(0.6, -0.3, -0.288)))]), BX, 0.72) for i in range(BENCH)]
+  # a lantern on a bracket by the door
+  + [front(union([iron(box(0.05, 0.34, 0.05, at=(0, -0.17, 0.2))), iron(box(0.2, 0.2, 0.04, at=(0, -0.27, 0.1))), lamp(box(0.15, 0.15, 0.196, at=(0, -0.27, -0.02))), iron(box(0.2, 0.2, 0.04, at=(0, -0.27, -0.14)))]), DX + LSIDE * (DOORW / 2 + 0.5), DZ + 0.6) for i in range(LAMP)]
+  # firewood stacked against the right wall under a little lean-to
+  + [right(union(
+      [wood(cyl(0.104, 0.42, segs=6, axis=y, at=(-0.66 + 0.22 * (i % 7) + 0.11 * ((i // 7) % 2), -0.22, 0.12 + 0.19 * (i // 7)))) for i in range(27)]
+      + [wood_light(cyl(0.1, 0.42, segs=6, axis=y, at=(-0.55 + 0.44 * i, -0.22, 0.88))) for i in range(3)]
+      + [wood_dark(box(1.9, 0.6, 0.06, at=(0, -0.26, 1.25), rot=(-16, 0, 0))), wood_dark(box(0.08, 0.08, 1.2, at=(-0.86, -0.46, 0.6))), wood_dark(box(0.08, 0.08, 1.2, at=(0.86, -0.46, 0.6)))]), -D * 0.26, 0.3) for i in range(WOODPILE)]
+  # a rain butt at the back corner of the left wall
+  + [left(union([wood(cone(0.3, 0.34, 0.5, segs=8) | move(0, -0.36, 0.25)), wood(cone(0.34, 0.3, 0.5, segs=8) | move(0, -0.36, 0.75)),
+      iron(cyl(0.35, 0.05, segs=8, at=(0, -0.36, 0.5))), iron(cyl(0.32, 0.05, segs=8, at=(0, -0.36, 0.14))), iron(cyl(0.32, 0.05, segs=8, at=(0, -0.36, 0.9))),
+      mat(cyl(0.26, 0.03, segs=8, at=(0, -0.36, 0.985)), "water", color=(0.306, 0.655, 0.812))]), -HY + 0.55, 0.16) for i in range(BUTT)])

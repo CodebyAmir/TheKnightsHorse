@@ -1,0 +1,68 @@
+# One of the two towers of Lower Puddle's gate: eight-sided, 8.5 to the wall walk,
+# battlements on corbels, a tiled cone roof and a pennant. A flat side faces -Y (into
+# the village in the game) and +Y (the road outside). The game's collider is a circle of 2.7.
+H = 8.5
+SEG = 8
+CA = cos(pi / SEG)
+def stone(m) = m | mat("stone", color=(0.663, 0.647, 0.604))
+def stone_dark(m) = m | mat("stone_dark", color=(0.525, 0.514, 0.478))
+def stone_light(m) = m | mat("stone_light", color=(0.769, 0.753, 0.702))
+def reveal(m) = m | mat("reveal", color=(0.16, 0.15, 0.14))
+def wood(m) = m | mat("wood", color=(0.541, 0.384, 0.220))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def tile(m) = m | mat("tile", color=(0.710, 0.333, 0.235))
+def tile2(m) = m | mat("tile2", color=(0.64, 0.29, 0.21))
+def cloth(m) = m | mat("cloth", color=(0.549, 0.184, 0.224))
+def gold(m) = m | mat("gold", color=(0.886, 0.722, 0.290))
+def lamp(m) = m | mat("lamp", color=(1.0, 0.824, 0.478))
+
+R0 = 2.5
+R1 = 2.2
+SLOPE = (R0 - R1) / H
+LEAN = -deg(atan(SLOPE * CA))
+def ap(z) = (R0 - SLOPE * z) * CA
+# Face k (0 = the -Y side, counting anticlockwise seen from above), wall plane y = 0, outside -y.
+def onwall(m, z, k) = m | rot(LEAN, 0, 0) | move(0, -ap(z), z) | rot(0, 0, 45 * k)
+def turn(m) = m | rot(0, 0, 22.5)
+
+_slit = reveal(box(0.2, 0.9, 1.1, at=(0, 0.2, 0)))
+_cross = reveal(union([box(0.2, 0.9, 1.2, at=(0, 0.2, 0)), box(0.6, 0.9, 0.2, at=(0, 0.2, 0.1))]))
+_door_hole = reveal(box(1.0, 0.9, 1.9, at=(0, 0.2, 0)))
+shaft = stone(turn(cone(R0, R1, H + 1.4, segs=SEG, z0=-1.4)))
+  | cut(onwall(_cross, 5.4, 4)) | cut(onwall(_slit, 2.6, 4))
+  | cut(onwall(_slit, 5.6, 0)) | cut(onwall(_slit, 4.0, 3)) | cut(onwall(_slit, 6.4, 5))
+  | cut(onwall(_slit, 3.4, 1)) | cut(onwall(_slit, 6.2, 7))
+  | cut(onwall(_door_hole, 1.0, 0))
+
+# a batter at the foot, a string course, and dressed blocks standing proud here and there
+foot = stone_dark(turn(revolve([(R0 + 0.3, -1.4), (R0 + 0.3, 0.5), (R0 - 0.02, 1.3), (R0 - 0.4, 1.3)], segs=SEG)))
+string = stone_light(turn(pipe(ap(4.7) / CA + 0.1, 1.8, 0.22, segs=SEG)) | move(0, 0, 4.7))
+def blocks(n, w, x0) = [box(w - 0.04, 0.2, 0.3, at=(x0 + i * w, 0.05, 0)) for i in range(n)]
+_patch_a = union(blocks(2, 0.6, -0.3) + [b | move(0.3, 0, 0.34) for b in blocks(2, 0.56, -0.6)] + [b | move(-0.1, 0, -0.34) for b in blocks(1, 0.7, 0)])
+_patch_b = union(blocks(1, 0.66, -0.2) + [b | move(0.2, 0, 0.34) for b in blocks(2, 0.5, -0.5)])
+masonry = stone_light(union([onwall(_patch_a, 2.2, 5), onwall(_patch_b, 6.9, 4), onwall(_patch_a, 7.2, 1), onwall(_patch_b, 2.0, 3), onwall(_patch_a, 3.6, 7), onwall(_patch_b, 3.0, 0), onwall(_patch_b, 7.4, 6), onwall(_patch_a, 5.6, 2)]))
+
+# the little door on the village side, up two steps
+door = onwall(union(
+  [wood(box(0.3, 0.07, 1.86, at=(-0.32 + 0.32 * i, 0.3, 0))) for i in range(3)]
+  + [iron(box(0.8, 0.03, 0.08, at=(-0.05, 0.25, 0.6))), iron(box(0.8, 0.03, 0.08, at=(-0.05, 0.25, -0.6))), iron(torus(0.08, 0.02, segs=8, rings=4, at=(0.3, 0.23, 0), rot=(90, 0, 0))),
+     stone_light(box(1.5, 0.34, 0.3, at=(0, 0.0, 1.1)) | bevel(vertical, 0.05)),
+     stone_light(box(0.26, 0.3, 1.9, at=(-0.63, 0.02, 0))), stone_light(box(0.26, 0.3, 1.9, at=(0.63, 0.02, 0)))]), 1.0, 0)
+steps = stone_light(union([box(1.5, 0.5, 1.5, at=(0, -ap(0) - 0.4, -0.72)) | bevel(vertical, 0.05)]))
+lantern = onwall(union([iron(box(0.05, 0.4, 0.05, at=(0, -0.2, 0.2))), iron(box(0.22, 0.22, 0.04, at=(0, -0.3, 0.1))), lamp(box(0.17, 0.17, 0.22, at=(0, -0.3, -0.03))), iron(box(0.22, 0.22, 0.04, at=(0, -0.3, -0.16)))]), 2.5, 0) | rot(0, 0, 14)
+
+# ---- the top: corbels carry a wider wall walk, with a battlement of eight merlons
+RC = 2.62
+corbels = stone_dark(union([turn(box(0.26, 0.5, 0.5, at=(0, -(R1 * CA + 0.12), H - 0.42)) | rot(0, 0, 22.5 * i)) for i in range(16)]))
+walk = stone_light(turn(cyl(RC, 0.36, segs=SEG, z0=H - 0.18)))
+parapet = stone(turn(pipe(RC, RC - 0.42, 0.5, segs=SEG)) | move(0, 0, H + 0.43))
+merlons = stone_light(union([turn(box(1.0, 0.42, 0.8, at=(0, -(RC * CA - 0.21), H + 1.06)) | bevel(top_rim, 0.06) | rot(0, 0, 45 * i)) for i in range(8)]))
+
+# ---- cone roof in three courses of tiles on a timber ring, a finial and a pennant
+ring = wood_dark(turn(cyl(2.0, 0.5, segs=SEG, z0=H + 0.15)))
+roof_1 = tile(turn(revolve([(2.34, H + 0.62), (1.5, H + 1.62), (0, H + 1.62)], segs=SEG)))
+roof_2 = tile2(turn(revolve([(1.64, H + 1.54), (0.86, H + 2.5), (0, H + 2.5)], segs=SEG)))
+roof_3 = tile(turn(revolve([(1.0, H + 2.42), (0.1, H + 3.5), (0, H + 3.5)], segs=SEG)))
+pole = union([wood_dark(cyl(0.045, 1.9, segs=5, z0=H + 3.3)), gold(sphere(0.11, segs=6, rings=4, at=(0, 0, H + 5.24)))])
+pennant = cloth(extrude2d([(0, 0), (1.3, -0.3), (0.85, -0.42), (1.25, -0.62), (0, -0.78)], -0.015, 0.015) | rot(90, 0, 0) | move(0.04, 0, H + 5.1))

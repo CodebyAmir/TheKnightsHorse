@@ -185,7 +185,7 @@ func _tables() -> void:
 					bad += 1
 				if (line.who in ["npc", "bandit"]) != line.has("name"):
 					bad += 1
-	check(L.size() == 52 and n == 118 and bad == 0, "LINES: %d pools, %d lines, %d malformed (want 52, 118, 0)" % [L.size(), n, bad])
-	check(LinesM.DEEDS.size() == 12 and LinesM.DEEDS.bucked.actual == "Was thrown off for his own good", "DEEDS: %d entries" % LinesM.DEEDS.size())
+	check(L.size() == 56 and n == 123 and bad == 0, "LINES: %d pools, %d lines, %d malformed (want 56, 123, 0)" % [L.size(), n, bad])
+	check(LinesM.DEEDS.size() == 13 and LinesM.DEEDS.bucked.actual == "Was thrown off for his own good", "DEEDS: %d entries" % LinesM.DEEDS.size())
 	check(LinesM.NAMES.knight == "Sir Osric" and LinesM.NAMES.horse == "Pudding", "NAMES")
 	check(L.bandits_meet[3].text == "BRIGANDS! Stand aside, Stormbreaker. This is man’s work!", "curly apostrophes survive")

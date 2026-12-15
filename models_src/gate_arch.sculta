@@ -1,0 +1,46 @@
+# The gateway of Lower Puddle, spanning the road between the two gate towers (which
+# stand 6 to either side). The road outside is towards +Y, the village towards -Y.
+# The game hangs its welcome board on the outside face, 4.65 to 6.15 above the road.
+def stone(m) = m | mat("stone", color=(0.663, 0.647, 0.604))
+def stone_dark(m) = m | mat("stone_dark", color=(0.525, 0.514, 0.478))
+def stone_light(m) = m | mat("stone_light", color=(0.769, 0.753, 0.702))
+def reveal(m) = m | mat("reveal", color=(0.16, 0.15, 0.14))
+def wood_dark(m) = m | mat("wood_dark", color=(0.416, 0.290, 0.165))
+def iron(m) = m | mat("iron", color=(0.353, 0.365, 0.400))
+def lamp(m) = m | mat("lamp", color=(1.0, 0.824, 0.478))
+def cloth(m) = m | mat("cloth", color=(0.549, 0.184, 0.224))
+def gold(m) = m | mat("gold", color=(0.886, 0.722, 0.290))
+
+HW = 4.1
+T = 1.5
+SPRING = 4.0
+RISE = 0.62
+OW = 3.45
+TOP = 7.65
+# the opening: straight jambs, then a low arch in seven facets
+def ax(i) = -OW + 2 * OW * i / 7
+def az(i) = SPRING + RISE * sin(pi * i / 7)
+wall = stone(extrude2d([(-HW, -1.5), (-OW, -1.5)] + [(ax(i), az(i)) for i in range(8)] + [(OW, -1.5), (HW, -1.5), (HW, TOP), (-HW, TOP)], -T / 2, T / 2) | rot(90, 0, 0))
+# arch stones standing proud on both faces, a keystone, and imposts where the arch springs
+def voussoir(i) = extrude2d([(ax(i) * 1.0, az(i) - 0.02), (ax(i + 1), az(i + 1) - 0.02), (ax(i + 1) * 1.1, az(i + 1) + 0.52), (ax(i) * 1.1, az(i) + 0.52)], -T / 2 - 0.07, T / 2 + 0.07) | rot(90, 0, 0)
+arch_a = stone_light(union([voussoir(0), voussoir(2), voussoir(4), voussoir(6)]))
+arch_b = stone_dark(union([voussoir(1), voussoir(5)]))
+keystone = stone_light(extrude2d([(-0.42, SPRING + RISE - 0.12), (0.42, SPRING + RISE - 0.12), (0.56, SPRING + RISE + 0.72), (-0.56, SPRING + RISE + 0.72)], -T / 2 - 0.14, T / 2 + 0.14) | rot(90, 0, 0))
+imposts = stone_light(union([box(0.5, T + 0.3, 0.3, at=(-OW - 0.14, 0, SPRING - 0.12)), box(0.5, T + 0.3, 0.3, at=(OW + 0.14, 0, SPRING - 0.12))]))
+jambs = stone_dark(union([box(0.46, T + 0.16, 0.56, at=(OW + 0.2, 0, 0.3 + 1.2 * i)) | bevel(vertical, 0.04) for i in range(3)]
+  + [box(0.46, T + 0.16, 0.56, at=(-(OW + 0.2), 0, 0.3 + 1.2 * i)) | bevel(vertical, 0.04) for i in range(3)]))
+# the wall walk over the gate and its battlements, outside and in
+walk = stone_light(box(2 * HW, T + 0.5, 0.3, at=(0, 0, TOP + 0.1)))
+merlons = stone(union([box(0.9, 0.4, 0.85, at=(-3.0 + 1.5 * i, T / 2 + 0.05, TOP + 0.67)) | bevel(top_rim, 0.05) for i in range(5)]
+  + [box(0.9, 0.4, 0.85, at=(-3.0 + 1.5 * i, -T / 2 - 0.05, TOP + 0.67)) | bevel(top_rim, 0.05) for i in range(5)]))
+# the teeth of the portcullis, drawn up into its slot behind the arch
+portcullis = iron(union([box(0.1, 0.1, 0.9, at=(-2.7 + 0.6 * i, 0, SPRING + 0.38 + 0.3 * sin(pi * (i + 0.5) / 10))) for i in range(10)]
+  + [box(5.6, 0.08, 0.1, at=(0, 0, SPRING + 0.75))]))
+# two lanterns on brackets outside, a shield over the board, pennon poles
+def lantern(x) = union([iron(box(0.06, 0.5, 0.06, at=(x, T / 2 + 0.25, 4.4))), iron(box(0.24, 0.24, 0.05, at=(x, T / 2 + 0.42, 4.28))), lamp(box(0.18, 0.18, 0.24, at=(x, T / 2 + 0.42, 4.14))), iron(box(0.24, 0.24, 0.05, at=(x, T / 2 + 0.42, 4.0)))])
+lanterns = union([lantern(-3.75), lantern(3.75)])
+shield = union([
+  cloth(extrude2d([(-0.42, 0.5), (0.42, 0.5), (0.42, 0.0), (0, -0.5), (-0.42, 0.0)], -0.06, 0.06) | rot(90, 0, 0) | move(0, T / 2 + 0.1, 6.95)),
+  gold(extrude2d([(-0.3, 0.38), (0.3, 0.38), (0.3, 0.02), (0, -0.33), (-0.3, 0.02)], -0.03, 0.03) | rot(90, 0, 0) | move(0, T / 2 + 0.16, 6.95)),
+  cloth(box(0.12, 0.05, 0.5, at=(0, T / 2 + 0.2, 7.0)))])
+slits = reveal(union([box(0.18, 0.3, 0.9, at=(-2.6, T / 2 - 0.1, 6.9)), box(0.18, 0.3, 0.9, at=(2.6, T / 2 - 0.1, 6.9))]))

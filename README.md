@@ -19,13 +19,15 @@ run it from the Godot editor.
 
 ## Controls
 
-Keyboard and mouse work the way they do in World of Warcraft. Keys can be changed in
+The keys say where to go as seen from the camera (as in Red Dead or The Witcher); the mouse
+works the camera the way it does in World of Warcraft. Keys can be changed in
 Settings > Controls.
 
 | Input | Action |
 | --- | --- |
-| W / S | Walk on / slow down, then back up |
-| A / D | Turn the horse (the camera turns with it) |
+| W | Go forward (away from the camera) |
+| A / D | Head to the left / right of the view; the camera follows round gently |
+| S | Slow down, then back up. With A or D: turn round |
 | Left mouse drag | Look around; the horse carries on |
 | Right mouse drag | Steer: the horse turns to face where you look. A / D sidestep |
 | Both mouse buttons | Walk on |
@@ -35,6 +37,7 @@ Settings > Controls.
 | C | Walk quietly |
 | Space | Jump (a clean jump over a fence or rock earns a little Glory) |
 | F | Kick: front hooves or back, whichever end is nearer the target |
+| Ctrl / V | Dodge: a quick hop the way you are steering (backwards if you are not); gamepad RB |
 | E | Eat / drink |
 | Q | Whinny (hurries Sir Osric back, startles brigands) |
 | B (hold) | Buck him off |
@@ -75,6 +78,9 @@ The result is a single file, `build\TheKnightsHorse.exe`, that can be copied any
 - All dialogue is in `scripts\game\lines.gd`.
 - `audio\*.wav` are generated. To change a sound, edit `tools\bake_audio.gd`, then run
   `"$G" --headless --path . --script res://tools/bake_audio.gd` and `"$G" --headless --path . --import`.
+  The music is ambient: for each mood (calm, tense, triumph) a few long loops of different
+  lengths, `audio\music_*.wav`, which `scripts\core\audio.gd` plays together and cross-fades.
+  Add `-- --skip-music` to the bake to leave them alone, or `-- --only-music` to bake only them.
 - `icon.png` is drawn by `tools\make_icon.gd`.
 - `models\*.glb` (windmill, bridge, houses, stable, town gate, well, market stalls and other
   props) are generated from the text sources in `models_src\*.sculta` with
@@ -101,7 +107,7 @@ fullscreen, switches to a window and back; run it without `--windowed`). `--ephe
 settings and progress.
 
 `test\*.tscn` are per-module tests (`audio_test` prints how loud every sound is in the final
-mix). The `test\*_ref.json` files hold reference numbers recorded from the first prototype of
+mix; `music_test` measures the music loops and the changes of mood). The `test\*_ref.json` files hold reference numbers recorded from the first prototype of
 the game; the tests check the horse and the world against them.
 
 ## Status

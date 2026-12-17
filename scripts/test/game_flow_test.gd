@@ -72,19 +72,19 @@ func run() -> void:
 
 	# --- the paddock gate
 	var hit: bool = g.story.on_kick(0.0, 22.0, 0.0, -1.0)
-	check(hit and g.level.gate.open and g.glory == 35 and "gate" in g.deeds, "kicking the gate opens it: glory %d" % g.glory)
+	check(hit and g.level.gate.open and g.glory == 33 and "gate" in g.deeds, "kicking the gate opens it: glory %d" % g.glory)
 	await frames(10)
 
 	# --- chickens: the urge starts, pulls, and is refused by riding on
 	g.player.place(0.0, 52.0, 0.0)
 	await frames(5)
-	check(g.urge != null and g.urge.id == "chickens" and g.urge.total == 26.0 and not g.urge.danger, "chicken urge started")
+	check(g.urge != null and g.urge.id == "chickens" and g.urge.total == 80.0 and not g.urge.danger, "chicken urge started")
 	await frames(30)
-	check(g.player.tug.active and absf(g.player.tug.strength - 0.85) < 1e-6, "he hauls on the reins (strength %.2f)" % g.player.tug.strength)
+	check(g.player.tug.active and absf(g.player.tug.strength - 0.8) < 1e-6, "he hauls on the reins (strength %.2f)" % g.player.tug.strength)
 	check(g.player.look_at != null and g.knight.mode == "point", "horse looks at the target, knight points")
 	g.debug_teleport(106.0)
 	await frames(3)
-	check(g.urge == null and g.glory == 29 and g.stats.refused == 1 and g.story.chickens == "done", "riding past refuses it: glory %d, refused %d" % [g.glory, g.stats.refused])
+	check(g.urge == null and g.glory == 28 and g.stats.refused == 1 and g.story.chickens == "done", "riding past refuses it: glory %d, refused %d" % [g.glory, g.stats.refused])
 	check(not g.player.tug.active, "reins released")
 
 	# --- first shrine
@@ -103,7 +103,7 @@ func run() -> void:
 	g.player.speed = 6.0
 	var before: int = g.glory
 	await frames(3)
-	check(sc.burst and g.urge == null and g.glory == before + 12 and "scarecrow" in g.deeds, "scarecrow run down: glory %d -> %d" % [before, g.glory])
+	check(sc.burst and g.urge == null and g.glory == before + 7 and "scarecrow" in g.deeds, "scarecrow run down: glory %d -> %d" % [before, g.glory])
 	check(g.debris.size() == 1 and not g.debris[0].temp, "its hat goes flying")
 	check(g.knight.mode == "cheer", "he celebrates")
 	await frames(60)
@@ -122,7 +122,7 @@ func run() -> void:
 	# --- bucking him off
 	before = g.glory
 	g.bucked()
-	check(not g.knight.mounted() and g.glory == before - 10 and g.stats.bucks == 1 and "bucked" in g.deeds, "bucking: glory %d -> %d" % [before, g.glory])
+	check(not g.knight.mounted() and g.glory == before - 8 and g.stats.bucks == 1 and "bucked" in g.deeds, "bucking: glory %d -> %d" % [before, g.glory])
 	check(g.armor == 4, "bucking costs no armour")
 	await frames(20)
 	check(await remounted(), "he mounts again after the buck")
@@ -189,12 +189,12 @@ func run() -> void:
 				near = c
 				break
 		g.player.place(near.x, near.z, 0.0)
-		g.player.speed = 8.0
+		g.player.speed = 10.0
 		await get_tree().process_frame
 		if g.story.chickens == "done":
 			won = true
 			break
-	check(won and g.glory == before + 10 and "chickens" in g.deeds and g.urge == null, "routing the chickens: glory %d -> %d" % [before, g.glory])
+	check(won and g.glory == before + 5 and "chickens" in g.deeds and g.urge == null, "routing the chickens: glory %d -> %d" % [before, g.glory])
 	check(g.level.farmer.mood == "fist" and g.level.farmer.watch == g.player, "the farmer shakes her fist")
 
 	# --- the windmill's sails
@@ -206,7 +206,7 @@ func run() -> void:
 	before = g.glory
 	g.player.place(wm.x - 3.5, wm.z, 0.0)
 	await frames(2)
-	check(g.armor == g.armor_max - 1 and not g.knight.mounted() and "windmill" in g.deeds and g.glory == before + 3, "a sail knocks him off: armour %d, glory %d -> %d" % [g.armor, before, g.glory])
+	check(g.armor == g.armor_max - 1 and not g.knight.mounted() and "windmill" in g.deeds and g.glory == before + 2, "a sail knocks him off: armour %d, glory %d -> %d" % [g.armor, before, g.glory])
 	check(g.story.windmill == "done" and g.urge == null, "that settles the windmill")
 
 	# --- the bridge
@@ -214,7 +214,7 @@ func run() -> void:
 	await frames(3)
 	g.debug_teleport(266.0)
 	await frames(3)
-	check(g.urge != null and g.urge.id == "river" and g.urge.total == 999.0 and g.objective == "Get Sir Osric across the river. Dry.", "river urge started (no time limit)")
+	check(g.urge != null and g.urge.id == "river" and g.urge.total == 999.0 and g.objective == "Swim the torrent in full plate, like a hero", "river urge started (no time limit)")
 	await frames(30)
 	var bz: float = g.level.bridge_z
 	g.player.place(0.0, bz - 5.0, 0.0)
@@ -237,25 +237,34 @@ func run() -> void:
 	await frames(30)
 	before = g.glory
 	var big = g.level.bandits[2]
+	# An ordinary kick staggers a small brigand; the second one fells him.
 	for b in g.level.bandits:
 		if not b.big:
 			g._on_kick(b.x, b.z, 0.0, 1.0)
-	check(g.glory == before + 10 and g.stats.kicks == 2 and g.knight.mode == "swing", "two small brigands kicked: glory %d -> %d" % [before, g.glory])
-	g._on_kick(big.x, big.z, 0.0, 1.0)
-	check(g.glory == before + 10 and big.threat() and not big.solid(), "Big Mabel takes two")
+	check(g.glory == before and g.stats.kicks == 2 and g.story.fight.felled == 0, "a first kick only staggers them: glory %d -> %d" % [before, g.glory])
+	for b in g.level.bandits:
+		if not b.big:
+			g._on_kick(b.x, b.z, 0.0, 1.0)
+	check(g.glory == before + 4 and g.story.fight.felled == 2 and g.knight.mode == "swing", "two small brigands felled: glory %d -> %d" % [before, g.glory])
+	# Big Mabel blocks from the front; stunned (a whinny), she takes three.
+	g.player.place(big.x + sin(big.yaw) * 2.0, big.z + cos(big.yaw) * 2.0, 0.0)
+	var blocked_before: int = g.story.fight.blocked
+	g.story.fight.strike(big, 0.0, 1.0)
+	check(g.story.fight.blocked == blocked_before + 1 and big.hp == 3, "Big Mabel blocks a kick from the front (hp %d)" % big.hp)
+	for i in 3:
+		g.invuln = 999.0
+		await until(func(): return big.solid(), 20.0)
+		big.stun()
+		g.story.fight.strike(big, 0.0, 1.0)
 	g.invuln = 999.0
-	check(await until(func(): return big.solid(), 20.0), "she gets up again (%s)" % big.state)
-	g.invuln = 999.0
+	await frames(3)
 	var bar = g.level.barricade
-	g._on_kick(big.x, big.z, 0.0, 1.0)
-	await frames(2)
-	# (She stands right in front of the barricade, so the same kick can splinter it too.)
-	var both: bool = bar.broken
-	check(g.glory == before + 15 + 8 + (4 if both else 0) and "bandits" in g.deeds and g.story.bandits == "done" and g.urge == null, "all three down: glory %d -> %d%s" % [before, g.glory, " (barricade went with her)" if both else ""])
-	if not both:
-		check(g.objective == "Kick down the barricade", "objective: the barricade")
+	check(g.glory == before + 4 + 3 + 5 + 4 and "bandits" in g.deeds and "clean" in g.deeds and g.story.bandits == "done" and g.urge == null, "all three down, not a scratch: glory %d -> %d" % [before, g.glory])
+	check(g.objective == "Storm the brigands’ fortress" and not bar.broken, "objective: the barricade")
+	for i in GameM.SetpiecesM.BARRICADE_KICKS - g.story.bar_kicks:
+		check(not bar.broken, "barricade still standing after %d kicks" % g.story.bar_kicks)
 		g._on_kick(bar.x, bar.z, 0.0, 1.0)
-	check(bar.broken and g.glory == before + 27 and "barricade" in g.deeds and g.objective == "Ride on to Lower Puddle", "barricade down: glory %d -> %d" % [before, g.glory])
+	check(bar.broken and g.glory == before + 16 + 4 and "barricade" in g.deeds and g.objective == "Ride on to Lower Puddle", "barricade down: glory %d -> %d" % [before, g.glory])
 	await frames(30)
 
 	# --- bandits: checkpoint 4 start skips them; then the finale

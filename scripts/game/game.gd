@@ -11,6 +11,8 @@ const KnightM = preload("res://scripts/actors/knight.gd")
 const CameraM = preload("res://scripts/game/camera.gd")
 const DialogueM = preload("res://scripts/game/dialogue.gd")
 const StoryM = preload("res://scripts/game/story.gd")
+const SetpiecesM = preload("res://scripts/world/setpieces.gd")
+const RoadsideM = preload("res://scripts/game/roadside.gd")
 const LinesM = preload("res://scripts/game/lines.gd")
 const HudM = preload("res://scripts/ui/hud.gd")
 const MenusM = preload("res://scripts/ui/menus.gd")
@@ -38,10 +40,13 @@ const FAIL_TEXT := {
 	"windmill": "Sir Osric has been defeated by a windmill.",
 	"bandit": "Sir Osric has been clubbed into a thoughtful silence.",
 	"river": "Sir Osric has discovered that armour is not a boat.",
+	"barricade": "Sir Osric has been defeated by a pile of sticks.",
 }
 
 ## He sets out with a modest reputation. A clean run ends in the nineties.
 const START_GLORY := 30
+## Glory to be had from jumping fences and rocks for the fun of it, in one chapter.
+const LEAP_GLORY_MAX := 6
 
 
 ## A loose object tumbling through the air (armour, a scarecrow's hat).
@@ -86,6 +91,9 @@ class Game extends Node3D:
 	var hud
 	var menus
 	var story
+	## The pen, the bell, the barricade's stages (scripts/world/setpieces.gd).
+	var sets
+	var roadside  # things to do beside the road (scripts/game/roadside.gd)
 
 	var mode := "title"
 	var armor := 5
@@ -94,6 +102,14 @@ class Game extends Node3D:
 	var urge = null
 	var checkpoint := 0
 	var deeds: Array = []
+	## Every change of Glory, in order: {delta, reason, total}. Shown on the pause and results screens.
+	var glory_log: Array = []
+	## A pot lid from Farmer Hobb: takes the next blow instead of a piece of armour.
+	var spare := 0
+	var leap_glory := 0
+	## A plain instruction from somewhere other than the chapter's events (shown when they have none).
+	var extra_task := ""
+	var _task := ""
 	var stats := {"apples": 0, "bucks": 0, "hits": 0, "refused": 0, "kicks": 0, "leaps": 0}
 
 	var time := 0.0
@@ -145,6 +161,7 @@ class Game extends Node3D:
 			"aim_kick": _aim_kick,
 			"on_water": _on_water,
 			"on_leap": _on_leap,
+			"on_dodge": _on_dodge,
 			"on_whinny": whinnied,
 			"on_buck": bucked,
 			"on_bump": bumped,
@@ -159,7 +176,9 @@ class Game extends Node3D:
 		npc_world = {"terrain": terrain, "particles": particles, "horse_x": 0.0, "horse_z": 0.0, "horse_speed": 0.0}
 		cam = CameraM.FollowCam.new(gfx.camera, terrain)
 		cam.colliders = level.colliders
+		sets = SetpiecesM.Setpieces.new(level)
 		story = StoryM.Story.new(self)
+		roadside = RoadsideM.Roadside.new(self)
 
 		player.horse.on_step = hoof_step
 		knight.on_seat_bump = _on_seat_bump
@@ -226,9 +245,15 @@ class Game extends Node3D:
 		stats.kicks += 1
 		story.on_kick(x, z, dx, dz)
 
+	func _on_dodge(_dx: float, _dz: float) -> void:
+		Audio.whoosh(0.8)
+		particles.dust(player.x, player.y, player.z, 5)
+
 	## A clean jump over a fence, a rock, a hay bale: a little glory, once for each.
 	func _on_leap(ids: Array) -> void:
 		if mode != "play" or not knight.mounted():
+			return
+		if story.on_leap(ids):
 			return
 		var fresh := 0
 		for id in ids:
@@ -237,7 +262,9 @@ class Game extends Node3D:
 				fresh += 1
 		if fresh > 0:
 			stats.leaps += 1
-			add_glory(1, "A clean leap")
+			if leap_glory < LEAP_GLORY_MAX:
+				leap_glory += 1
+				add_glory(1, "A clean leap")
 
 	## In and out of the river.
 	func _on_water(kind: String, strength: float) -> void:
@@ -324,6 +351,9 @@ class Game extends Node3D:
 		armor = armor_max
 		glory = START_GLORY
 		deeds = []
+		glory_log = []
+		spare = 0
+		leap_glory = 0
 		dunked = false
 		leapt = {}
 		stats = {"apples": 0, "bucks": 0, "hits": 0, "refused": 0, "kicks": 0, "leaps": 0}
@@ -355,6 +385,7 @@ class Game extends Node3D:
 		hud.set_prompt(null)
 		hud.marker("urge", null)
 		hud.marker("safe", null)
+		hud.marker("do2", null)
 		knight.seat_on(player.horse)
 		knight.set_armor(armor, armor_max)
 		knight.set_mode("idle")
@@ -368,6 +399,7 @@ class Game extends Node3D:
 		clear_transient()
 		player.place(5, 10, 2.3)
 		story.reset(0)
+		roadside.reset(0)
 		hud.show_(false)
 		hud.letterbox(false)
 		cam.snap_behind(player.x, player.y, player.z, player.yaw)
@@ -398,6 +430,7 @@ class Game extends Node3D:
 		var s = level.start
 		player.place(s.x, s.z, s.yaw)
 		story.reset(0)
+		roadside.reset(0)
 		Settings.save_progress({"has_save": true, "checkpoint": 0})
 		# Opening shot: low, in front of the horse, looking back at the pair.
 		mode = "intro"
@@ -428,6 +461,8 @@ class Game extends Node3D:
 		set_objective("Carry Sir Osric to Lower Puddle")
 		refresh_hud()
 		Controls.gameplay = true
+		if Settings.values.hints:
+			hud.show_basics()
 
 	func continue_game() -> void:
 		if transition:
@@ -462,6 +497,7 @@ class Game extends Node3D:
 		var c = level.checkpoints[checkpoint - 1] if checkpoint > 0 else level.start
 		player.place(c.x, c.z, c.yaw)
 		story.reset(checkpoint)
+		roadside.reset(checkpoint)
 		cam.set_shot(null)
 		cam.snap_behind(player.x, player.y, player.z, player.yaw)
 		mode = "play"
@@ -477,7 +513,7 @@ class Game extends Node3D:
 			return
 		mode = "pause"
 		Controls.gameplay = false
-		menus.show_pause()
+		menus.show_pause({"quest": objective, "task": story.task(), "glory": glory, "log": glory_log})
 
 	func resume() -> void:
 		if mode != "pause":
@@ -525,9 +561,10 @@ class Game extends Node3D:
 			seen[d] = true
 			if DEEDS.has(d):
 				told.append(DEEDS[d])
+		roadside.chronicle(told)
 		var data := {
 			"stars": stars, "glory": _round(glory), "armor": armor, "armor_max": armor_max, "time": play_time, "deeds": told,
-			"apples": stats.apples, "bucks": stats.bucks, "kicks": stats.kicks,
+			"apples": stats.apples, "bucks": stats.bucks, "kicks": stats.kicks, "log": glory_log, "start_glory": START_GLORY,
 		}
 		var p: Dictionary = Settings.progress
 		Settings.save_progress({
@@ -541,7 +578,7 @@ class Game extends Node3D:
 	# ====================================================================== glory, urges and dents
 
 	func can_be_hurt() -> bool:
-		return mode == "play" and knight.mounted() and invuln <= 0 and fail_t < 0
+		return mode == "play" and knight.mounted() and invuln <= 0 and fail_t < 0 and not player.dodging()
 
 	func set_objective(text: String) -> void:
 		objective = text
@@ -559,8 +596,11 @@ class Game extends Node3D:
 		var tune: Dictionary = Settings.difficulty_tuning()
 		var delta: int = _round(amount * tune.glory_loss) if amount < 0 else int(amount)
 		glory = clampi(glory + delta, 0, 100)
+		glory_log.append({"delta": delta, "reason": reason, "total": glory})
 		hud.set_glory(glory, delta)
-		hud.toast("%s%d Glory · %s" % ["+" if delta > 0 else "", delta, reason], "good" if delta >= 0 else "bad")
+		var text := "%s%d Glory · %s" % ["+" if delta > 0 else "", delta, reason]
+		hud.toast(text, "good" if delta >= 0 else "bad")
+		hud.pop(text, "good" if delta >= 0 else "bad")
 		if delta > 0:
 			Audio.glory_up()
 			var v: Vector3 = knight.head_world()
@@ -607,11 +647,18 @@ class Game extends Node3D:
 			else:
 				dialogue.say_one(LINES.refuse, 1)
 
+	## Farmer Hobb's pot lid: the next blow breaks it instead of a piece of armour.
+	func give_lid() -> void:
+		spare += 1
+		hud.set_armor(armor, armor_max, false, spare)
+		hud.pop("A pot lid · it will take the next blow for him", "info")
+
 	## A blow that costs a piece of armour and throws him from the saddle.
-	func hurt_knight(cause: String, from_x: float, from_z: float) -> void:
+	## `reason`: what hit him, in a few words, for the screen.
+	func hurt_knight(cause: String, from_x: float, from_z: float, reason: String = "") -> void:
 		if not can_be_hurt():
 			return
-		take_armor(cause)
+		take_armor(cause, reason)
 		var p = player
 		var dx: float = p.x - from_x
 		var dz: float = p.z - from_z
@@ -627,13 +674,24 @@ class Game extends Node3D:
 		cam.shake(0.85)
 		end_urge()
 
-	func take_armor(cause: String) -> void:
-		armor = maxi(0, armor - 1)
+	func take_armor(cause: String, reason: String = "") -> void:
 		stats.hits += 1
 		invuln = 3.0
 		Audio.hurt()
-		hud.set_armor(armor, armor_max, true)
 		hud.flash("hurt")
+		if spare > 0:
+			# The lid goes instead of the armour.
+			spare -= 1
+			Audio.clank(1.0)
+			hud.set_armor(armor, armor_max, true, spare)
+			hud.pop("The pot lid took it" + (" · " + reason if reason != "" else ""), "bad")
+			var hv: Vector3 = knight.head_world()
+			particles.impact(hv.x, hv.y, hv.z, [0xb0b4c0, 0xffffff, 0xd9a93a])
+			dialogue.say(LINES.lid_lost, 1)
+			return
+		armor = maxi(0, armor - 1)
+		hud.set_armor(armor, armor_max, true, spare)
+		hud.pop("Armour lost" + (" · " + reason if reason != "" else ""), "bad")
 		for piece in knight.set_armor(armor, armor_max):
 			# A copy of the piece, left where it was in the world, goes flying.
 			var clone: Node3D = piece.duplicate()
@@ -667,7 +725,7 @@ class Game extends Node3D:
 		dialogue.say(LINES.river_dunk, 2)
 		cam.shake(0.5)
 		await hud.fade(true, 0.6)
-		take_armor("river")
+		take_armor("river", "He went under")
 		var x: float = 0.0 if absf(p.x) < 8 else clampf(p.x, -60, 70)
 		var z: float = TerrainM.river_z(x) + side * 15
 		p.place(x, z, 0.0 if side < 0 else PI)
@@ -738,7 +796,7 @@ class Game extends Node3D:
 		Audio.whoosh(1)
 		Audio.clank(0.7)
 		deed("bucked")
-		add_glory(-10, "Thrown from the saddle")
+		add_glory(-8, "Thrown from the saddle")
 		dialogue.say(LINES.buck_thrown, 1)
 		var u = urge
 		if u != null:
@@ -748,6 +806,7 @@ class Game extends Node3D:
 			hud.set_tug(null)
 			hud.marker("urge", null)
 			hud.marker("safe", null)
+			hud.marker("do2", null)
 			if u.get("on_timeout") != null and u.time < 900:
 				stats.refused += 1
 		invuln = 2.0
@@ -755,6 +814,7 @@ class Game extends Node3D:
 	func bumped(c, speed: float) -> void:
 		Audio.thud(0.8)
 		cam.shake(0.3)
+		story.on_bump(c, speed)
 		if knight.mounted():
 			Audio.clank(0.5)
 			set_knight_mood("flinch", 1.1)
@@ -861,6 +921,7 @@ class Game extends Node3D:
 			update_title(dt)
 		if playing and not transition:
 			story.update(dt)
+			roadside.update(dt)
 		update_urge(dt, playing)
 
 		# Horse and rider.
@@ -900,6 +961,7 @@ class Game extends Node3D:
 		if lv.farmer.root.visible:
 			lv.farmer.update(dt)
 		lv.update(dt, time)
+		sets.update(dt, time, absf(p.z - 150.0) < 70.0)
 		particles.update(dt)
 		update_debris(dt)
 		dialogue.update(dt)
@@ -1072,7 +1134,7 @@ class Game extends Node3D:
 	# ====================================================================== HUD
 
 	func refresh_hud() -> void:
-		hud.set_armor(armor, armor_max)
+		hud.set_armor(armor, armor_max, false, spare)
 		hud.set_glory(glory, 0)
 		hud.set_stamina(player.stamina, player.exhausted)
 		hud.set_objective(objective)
@@ -1105,27 +1167,43 @@ class Game extends Node3D:
 		elif p.buck_charge() > 0.05:
 			hud.set_prompt({"key": Controls.label("buck"), "text": "Bucking him off…", "progress": p.buck_charge()})
 		else:
+			var urgent = story.prompt()
 			var it = null if p.is_eating() else p.nearest_interactable()
-			if it != null:
+			if urgent != null:
+				hud.set_prompt(urgent)
+			elif it != null:
 				hud.set_prompt({"key": Controls.label("interact"), "text": it.label})
 			else:
 				hud.set_prompt(null)
 
-		# World markers for what he wants and what would be wiser.
+		# What to do, in plain words.
+		var task: String = story.task()
+		if task != _task:
+			_task = task
+			hud.set_task(task)
+
+		# World markers. A diamond is what he wants (red if it will hurt, gold if it is
+		# harmless); a green arrow is what the task line is talking about.
 		var u = urge
-		if u != null and knight.mounted():
-			var y: float = terrain.height(u.target.x, u.target.z) + (5.0 if u.id == "windmill" else 2.6)
-			hud.marker("urge", project(u.target.x, y, u.target.z, "danger" if u.danger else "safe",
-				"He wants this" if u.danger else "Harmless", M.hypot(u.target.x - p.x, u.target.z - p.z)))
-			var safe = u.get("safe")
-			if safe != null and Settings.values.hints:
-				var sy: float = terrain.height(safe.x, safe.z) + 3
-				hud.marker("safe", project(safe.x, sy, safe.z, "safe", safe.label, M.hypot(safe.x - p.x, safe.z - p.z)))
-			else:
-				hud.marker("safe", null)
+		var todo: Array = story.markers() if Settings.values.hints else []
+		var hide_want := false
+		if u != null:
+			for m: Dictionary in todo:
+				if M.hypot(m.x - u.target.x, m.z - u.target.z) < 1.5:
+					hide_want = true
+		if u != null and knight.mounted() and not hide_want:
+			var y: float = terrain.height(u.target.x, u.target.z) + (3.6 if u.id == "windmill" else (1.3 if u.id == "chickens" else 2.6))
+			hud.marker("urge", project(u.target.x, y, u.target.z, "danger" if u.danger else "want",
+				"He wants this" if u.danger else "He wants this (harmless)", M.hypot(u.target.x - p.x, u.target.z - p.z)))
 		else:
 			hud.marker("urge", null)
-			hud.marker("safe", null)
+		for i in 2:
+			var id: String = "safe" if i == 0 else "do2"
+			if i < todo.size():
+				var m: Dictionary = todo[i]
+				hud.marker(id, project(m.x, terrain.height(m.x, m.z) + float(m.get("lift", 2.6)), m.z, "do", m.label, M.hypot(m.x - p.x, m.z - p.z)))
+			else:
+				hud.marker(id, null)
 
 	# ====================================================================== for automated checks
 

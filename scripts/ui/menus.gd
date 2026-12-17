@@ -24,7 +24,7 @@ const TABS := [
 				"choices": [{"v": true, "label": "Hold"}, {"v": false, "label": "Press"}]},
 			{"key": "cam_sensitivity", "label": "Camera speed", "type": "slider", "min": 0.2, "max": 2.0, "step": 0.1, "fmt": "x1", "desc": "How fast the camera turns when you look around."},
 			{"key": "invert_y", "label": "Invert camera up/down", "type": "toggle", "desc": "Push up to look down, like a flight stick."},
-			{"key": "cam_follow", "label": "Camera follows the horse", "type": "toggle", "desc": "After you look around, the view swings back behind the horse once it is moving."},
+			{"key": "cam_follow", "label": "Camera follows the horse", "type": "toggle", "desc": "The view swings round behind the horse while it is moving and you are not dragging the mouse."},
 			{"key": "cam_shake", "label": "Camera shake", "type": "toggle", "desc": "A small jolt on landings and collisions."},
 		],
 	},
@@ -42,7 +42,7 @@ const TABS := [
 	{
 		"id": "audio", "label": "Audio", "rows": [
 			{"key": "master", "label": "Master volume", "type": "slider", "min": 0.0, "max": 1.0, "step": 0.05, "fmt": "pct", "desc": "Everything."},
-			{"key": "music", "label": "Music", "type": "slider", "min": 0.0, "max": 1.0, "step": 0.05, "fmt": "pct", "desc": "The lute and drum."},
+			{"key": "music", "label": "Music", "type": "slider", "min": 0.0, "max": 1.0, "step": 0.05, "fmt": "pct", "desc": "The quiet music underneath."},
 			{"key": "sfx", "label": "Sound effects", "type": "slider", "min": 0.0, "max": 1.0, "step": 0.05, "fmt": "pct", "desc": "Hooves, armour, chickens, the river."},
 			{"key": "voice", "label": "Voices", "type": "slider", "min": 0.0, "max": 1.0, "step": 0.05, "fmt": "pct", "desc": "Sir Osric’s blustering. Pudding thinks silently."},
 		],
@@ -231,6 +231,8 @@ class Menus extends CanvasLayer:
 	var _backdrop_kind := ""
 	var _tween: Tween
 	var _pending := false
+	## What the pause screen shows about the run: {quest, task, glory, log}.
+	var _pause_info := {}
 
 	func _init(handlers: Dictionary) -> void:
 		_on = handlers
@@ -291,7 +293,9 @@ class Menus extends CanvasLayer:
 		_stack = ["title"]
 		_render()
 
-	func show_pause() -> void:
+	## `info` (optional): {quest, task, glory, log} — the quest, the job in hand and the Glory so far.
+	func show_pause(info := {}) -> void:
+		_pause_info = info
 		_stack = ["pause"]
 		_render()
 
@@ -394,6 +398,7 @@ class Menus extends CanvasLayer:
 			"failed": _render_failed()
 			"results": _render_results()
 			"confirm": _render_confirm()
+			"ledger": _render_ledger()
 		_wire()
 		_fit_panel()
 
@@ -614,6 +619,16 @@ class Menus extends CanvasLayer:
 	func _render_pause() -> void:
 		var pn := _panel("Paused", "narrow")
 		_note(pn.body, "Sir Osric is holding very still. He thinks it is tactical.")
+		var info: Dictionary = _pause_info
+		if str(info.get("quest", "")) != "" or str(info.get("task", "")) != "":
+			var now := _card("Where things stand")
+			if str(info.get("quest", "")) != "":
+				now[1].add_child(_para("[b]His quest:[/b] [i]%s[/i]" % K.escape_bb(str(info.quest)), 16.5, K.ink(), {"lh": 1.35}))
+				now[1].add_child(_gap(5))
+			if str(info.get("task", "")) != "":
+				now[1].add_child(_para("[b]Your job:[/b] %s" % K.escape_bb(str(info.task)), 16.5, K.ink(), {"lh": 1.35}))
+			pn.body.add_child(now[0])
+			pn.body.add_child(_gap(14))
 		var list := _vbox(9)
 		pn.body.add_child(list)
 		_button(list, "resume", "Resume", func():
@@ -622,12 +637,53 @@ class Menus extends CanvasLayer:
 		_button(list, "retry", "Back to last shrine", func():
 			_ask("Return to the last shrine?", "You will lose progress made since then.", "Go back", func(): _call("retry")))
 		_button(list, "help", "How to Play", func(): _push("help"))
+		if info.has("log"):
+			_button(list, "ledger", "What happened", func(): _push("ledger"), {"sub": "Glory so far: %d, and why" % int(info.get("glory", 0))})
 		_button(list, "settings", "Settings", func(): _push("settings"))
 		_button(list, "quit", "Quit to Title", func():
 			_ask("Quit to the title screen?", "Your last shrine is saved. You can continue from it later.", "Quit", func(): _call("to_title")))
 		if Desktop.is_app:
 			_button(list, "exit", "Quit Game", func():
 				_ask("Leave the game?", "Your last shrine is saved. You can continue from it later.", "Quit", func(): Desktop.quit()))
+
+	## Every change of Glory so far, with its reason.
+	func _render_ledger() -> void:
+		var pn := _panel("What happened", "")
+		var info: Dictionary = _pause_info
+		pn.body.add_child(_gap(12))
+		var log: Array = info.get("log", [])
+		if log.is_empty():
+			_note(pn.body, "Nothing yet. He set out with %d Glory and has kept every bit of it." % int(info.get("glory", 0)))
+		else:
+			pn.body.add_child(_ledger(log, 1))
+		var row := _btn_row(_foot(pn))
+		_button(row, "back", "Back", func(): _back(), {"def": true, "row": "end", "kind": "row"})
+
+	## The Glory ledger: one line for each change, "+12  All the hens penned  57".
+	func _ledger(log: Array, columns: int) -> Control:
+		var hc := K.contrast()
+		var grid := GridContainer.new()
+		grid.columns = columns
+		grid.add_theme_constant_override("h_separation", 28)
+		grid.add_theme_constant_override("v_separation", 3)
+		grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for e: Dictionary in log:
+			var d := int(e.get("delta", 0))
+			var row := _hbox(10)
+			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var col := Color.BLACK if hc else (Color("3d7a34") if d > 0 else (K.DANGER if d < 0 else K.INK_SOFT))
+			var amount := K.text("%s%d" % ["+" if d > 0 else "", d], 16.5, col, {"font": "bold", "lh": 1.35, "align": 2})
+			amount.custom_minimum_size.x = 38
+			row.add_child(amount)
+			var why := K.text(K.escape_bb(str(e.get("reason", ""))), 16.5, K.ink(), {"lh": 1.35})
+			why.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			row.add_child(why)
+			var total := K.text(str(int(e.get("total", 0))), 15, Color.BLACK if hc else K.INK_SOFT, {"lh": 1.35, "align": 2})
+			total.custom_minimum_size.x = 30
+			row.add_child(total)
+			grid.add_child(row)
+		return grid
 
 	func _render_confirm() -> void:
 		var c: Dictionary = _confirm
@@ -707,6 +763,14 @@ class Menus extends CanvasLayer:
 			actual.append(K.escape_bb(d.actual))
 		cols.add_child(_chronicle("The Official Chronicle", "as told by Sir Osric", official, true))
 		cols.add_child(_chronicle("What Pudding Saw", "as it happened", actual, false))
+		var log: Array = r.get("log", [])
+		if not log.is_empty():
+			body.add_child(_gap(12))
+			var led := _card("What happened to his Glory")
+			led[1].add_child(_para("He set out with %d and arrived with %d. Three stars want 75 and no more than one piece of armour lost; two want 45." % [int(r.get("start_glory", 30)), int(r.glory)], 15, Color.BLACK if hc else K.INK_SOFT, {"font": "italic", "lh": 1.3}))
+			led[1].add_child(_gap(6))
+			led[1].add_child(_ledger(log, 2))
+			body.add_child(led[0])
 		var row := _btn_row(_foot(pn))
 		_button(row, "again", "Play again", func():
 			Audio.ui_click()
@@ -779,14 +843,15 @@ class Menus extends CanvasLayer:
 		add_p.call(c1[1], "You are [b]Pudding[/b], the horse. [b]Sir Osric[/b] rides on your back and charges at anything that looks like a monster.")
 		add_p.call(c1[1], "Get him to the village alive, and let him think it was all his doing.")
 		var c2 := _card("When he gets an idea")
-		add_p.call(c2[1], "He [b]pulls the reins[/b] toward trouble. The gauge at the bottom shows which way.")
+		add_p.call(c2[1], "He [b]pulls the reins[/b] toward trouble. The gauge at the bottom shows which way. A [b]diamond[/b] marks what he wants (red hurts, gold is harmless); a [b]green arrow[/b] marks what you should do.")
 		add_li.call(c2[1], "[b]Steer against him[/b] to keep your own line.")
 		add_li.call(c2[1], "[b]Find something safer[/b] for him to charge. He cannot tell the difference, and it earns Glory.")
 		add_li.call(c2[1], "[b]Hold %s[/b] to buck him off if all else fails. It costs Glory." % kb.call("buck"))
 		var c3 := _card("What to watch")
 		add_li.call(c3[1], "[b]Armour[/b] (shields): each knock costs one. Lose them all and the chapter restarts from the last shrine.")
 		add_li.call(c3[1], "[b]Glory[/b] (gold bar): how heroic he feels. More Glory, more stars. Low Glory makes him pull harder.")
-		add_li.call(c3[1], "[b]Stamina[/b] (horseshoe bar): galloping, jumping and kicking use it. Apples, hay and water restore it.")
+		add_li.call(c3[1], "[b]Stamina[/b] (horseshoe bar): galloping, jumping, kicking and dodging use it. Apples, hay and water restore it.")
+		add_li.call(c3[1], "[b]The quest panel[/b] (top right): his quest in his words, and under it your job in plain ones.")
 		for c in [c1, c2, c3]:
 			c[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			c[0].size_flags_stretch_ratio = 1.0
@@ -818,7 +883,7 @@ class Menus extends CanvasLayer:
 			line.call("[kbd]R-stick[/kbd]", "Look around")
 		else:
 			line.call("%s %s" % [kb.call("forward"), kb.call("back")], "Walk on / slow, back up")
-			line.call("%s %s" % [kb.call("left"), kb.call("right")], "Turn")
+			line.call("%s %s" % [kb.call("left"), kb.call("right")], "Head left / right")
 			line.call("[kbd]Left drag[/kbd]", "Look around")
 			line.call("[kbd]Right drag[/kbd]", "Steer with the mouse")
 			line.call("[kbd]Left+Right[/kbd]", "Walk on")
@@ -828,6 +893,7 @@ class Menus extends CanvasLayer:
 		line.call(kb.call("walk"), "Walk quietly")
 		line.call(kb.call("jump"), "Jump")
 		line.call(kb.call("kick"), "Kick")
+		line.call(kb.call("dodge"), "Dodge (hop aside)")
 		line.call(kb.call("interact"), "Eat / drink")
 		line.call(kb.call("whinny"), "Whinny")
 		line.call(kb.call("buck"), "Buck him off (hold)")
@@ -1000,7 +1066,7 @@ class Menus extends CanvasLayer:
 	func _render_controls(body: Node) -> void:
 		var hc := K.contrast()
 		_set_desc("Choose an action, then press the key you want for it. Esc cancels.")
-		var note := _para("Mouse: [b]left drag[/b] look · [b]right drag[/b] steer · [b]both buttons[/b] walk on · [b]wheel[/b] zoom\nGamepad: [b]L-stick[/b] move · [b]R-stick[/b] look · [b]A[/b] jump · [b]X[/b] kick · [b]Y[/b] eat · [b]B[/b] whinny · [b]RT[/b] gallop · [b]LT[/b] walk · [b]LB[/b] buck",
+		var note := _para("Mouse: [b]left drag[/b] look · [b]right drag[/b] steer · [b]both buttons[/b] walk on · [b]wheel[/b] zoom\nGamepad: [b]L-stick[/b] move · [b]R-stick[/b] look · [b]A[/b] jump · [b]X[/b] kick · [b]Y[/b] eat · [b]B[/b] whinny · [b]RT[/b] gallop · [b]LT[/b] walk · [b]LB[/b] buck · [b]RB[/b] dodge",
 			15, Color.BLACK if hc else K.INK_SOFT, {"lh": 1.3, "align": 1})
 		body.add_child(note)
 		body.add_child(_gap(2))

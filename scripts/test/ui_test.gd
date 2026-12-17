@@ -565,7 +565,7 @@ func _logic() -> void:
 		await _act("ui_down")
 	_check("down past the grid -> Done", _focus_id() == "back", _focus_id())
 	await _act("ui_up")
-	_check("up -> last row of the grid", _focus_id() == "bind-pause-0", _focus_id())
+	_check("up -> last row of the grid", _focus_id() == "bind-buck-0", _focus_id())
 	await _act("ui_down")
 	await _act("ui_right")
 	await _act("ui_accept")

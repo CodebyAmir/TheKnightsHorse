@@ -151,29 +151,27 @@ static func wrap_pi(a: float) -> float:
 	return atan2(sin(a), cos(a))
 
 
-## Steer toward a point the way a player does on the keyboard: the turn keys swing the
-## horse round, and forward walks on once it is roughly facing the right way.
+## Steer toward a point the way a player does on the keyboard: the keys say where to
+## go as seen from the camera, in the eight directions a keyboard has.
 func steer_keys(s: Dictionary, tx: float, tz: float, gallop: bool) -> Dictionary:
-	var dx: float = tx - s.x
-	var dz: float = tz - s.z
-	var d := maxf(sqrt(dx * dx + dz * dz), 0.0001)
-	var fx := sin(s.yaw)
-	var fz := cos(s.yaw)
-	var fwd := (dx * fx + dz * fz) / d
-	var right := (dx * -fz + dz * fx) / d
+	var aim := atan2(tx - s.x, tz - s.z)
+	# Positive = to the left of the view (yaw grows anticlockwise seen from above).
+	var oct := int(round(wrap_pi(aim - s.cam) / (PI / 4.0)))
 	var want := {}
-	if fwd > 0.3:
+	if absi(oct) <= 1:
 		want["forward"] = true
-	var side := 0.05 if fwd > 0.3 else 0.0  # leave small errors alone, as a player does
-	if right > side:
-		want["right"] = true
-	elif right < -side:
-		want["left"] = true
-	elif fwd <= 0.3:
-		want["right"] = true  # dead behind: turn round
-	if gallop and want.has("forward") and not s.exhausted and s.stam > 12:
+	elif absi(oct) >= 3:
+		want["back"] = true
+	if oct != 0:
+		# Dead behind is "back" plus a side: "back" alone would just stop the horse.
+		want["left" if oct > 0 and oct < 4 else "right"] = true
+	if gallop and absf(wrap_pi(aim - s.yaw)) < 0.6 and not s.exhausted and s.stam > 12:
 		want["gallop"] = true
 	return want
+
+
+func moving_keys() -> bool:
+	return held.has("forward") or held.has("left") or held.has("right")
 
 
 ## opts: gallop, tol, timeout, until (Callable(state) -> bool), on_tick (Callable(state))
@@ -198,10 +196,12 @@ func go_to(tx: float, tz: float, opts: Dictionary = {}) -> Dictionary:
 		if on_tick != null:
 			await on_tick.call(s)
 		# Pressed against something low? Jump it.
-		stuck = stuck + 1 if (s.speed < 2.2 and held.has("forward")) else 0
+		stuck = stuck + 1 if (s.speed < 2.2 and moving_keys() and absf(wrap_pi(atan2(tx - s.x, tz - s.z) - s.yaw)) < 0.5) else 0
 		if stuck > 25 and s.grounded:
 			stuck = 0
-			keys({"forward": true, "gallop": true})
+			var push := steer_keys(s, tx, tz, false)
+			push["gallop"] = true
+			keys(push)
 			await sleep(0.25)
 			await press("jump")
 			await sleep(0.5)
@@ -416,7 +416,7 @@ func full() -> void:
 	await sleep(2.5)
 	await shot("19-bandits")
 	await flush("bandits meet")
-	for round_ in 10:
+	for round_ in 18:  # small brigands take two kicks, Big Mabel three
 		var s := state()
 		if s.mode != "play":
 			break
@@ -452,7 +452,11 @@ func full() -> void:
 	var s2 := state()
 	if s2.mode == "play":
 		await go_to(lv.barricade.x, lv.barricade.z - 3.2, {"tol": 1.2, "timeout": 20.0})
-		await kick_at(lv.barricade.x, lv.barricade.z, 2.0)
+		for i in 4:  # it takes three kicks now
+			if lv.barricade.broken:
+				break
+			await kick_at(lv.barricade.x, lv.barricade.z, 2.0)
+			await sleep(0.6)
 		await sleep(0.8)
 		await shot("22-barricade")
 		await flush("barricade")
@@ -647,13 +651,14 @@ func off(a: float, b: float) -> float:
 	return absf(wrap_pi(a - b))
 
 
-## The World of Warcraft-style controls, driven with pretend mouse and key events.
+## The camera, the mouse and the direction keys, driven with pretend mouse and key events.
 func mouse() -> void:
 	await start(0, 60)
 	var p = g.player
 	var c = g.cam
 	await sleep(0.5)
-	check("starts behind the horse", off(c.yaw, p.yaw) < 0.05, "off by %.2f" % off(c.yaw, p.yaw))
+	# (Sir Osric may already be hauling the horse's head round a little.)
+	check("starts behind the horse", off(c.yaw, p.yaw) < 0.3, "off by %.2f" % off(c.yaw, p.yaw))
 
 	# Left drag: the view turns, the horse does not.
 	var yaw0: float = p.yaw
@@ -678,21 +683,51 @@ func mouse() -> void:
 	release()
 	await sleep(0.8)
 
-	# Turn keys: horse and view turn together.
+	# Direction keys are read against the view: "left" heads for the left of the
+	# screen, and the view is not dragged round with the horse.
 	yaw0 = p.yaw
+	cam0 = c.yaw
+	var from := Vector2(p.x, p.z)
 	keys({"left": true})
+	await sleep(0.6)
+	var swung: float = wrap_pi(p.yaw - yaw0)
+	check("left key turns the horse to the left of the view", swung > 0.9 and p.speed > 0.5, "turned %.2f, speed %.1f" % [swung, p.speed])
+	check("the view only follows gently", off(c.yaw, cam0) < 0.6 * swung, "view turned %.2f" % off(c.yaw, cam0))
 	await sleep(0.5)
+	var went := Vector2(p.x, p.z) - from
+	check("and the horse has gone left", went.dot(Vector2(cos(cam0), -sin(cam0))) > 1.0, "%.2f m left" % went.dot(Vector2(cos(cam0), -sin(cam0))))
 	release()
-	await sleep(0.3)
-	check("turn key turns the horse on the spot", wrap_pi(p.yaw - yaw0) > 0.8, "turned %.2f" % wrap_pi(p.yaw - yaw0))
-	check("the view turns with it", off(c.yaw, p.yaw) < 0.05, "off by %.2f" % off(c.yaw, p.yaw))
+	await sleep(0.6)
+	# Forward again: the horse comes back to where the view looks.
+	keys({"forward": true})
+	await sleep(2.5)
+	check("forward heads where the view looks", off(c.yaw, p.yaw) < 0.12, "off by %.2f" % off(c.yaw, p.yaw))
+	release()
+	await sleep(0.9)
+	# Straight back: stop, then back up, without turning.
+	yaw0 = p.yaw
+	keys({"back": true})
+	await sleep(1.4)
+	# (Unless Sir Osric is hauling on the reins just then: that turns the horse whatever it does.)
+	check("back alone backs up straight", p.speed < -0.8 and (off(p.yaw, yaw0) < 0.05 or p.tug.active), "speed %.1f, turned %.2f" % [p.speed, off(p.yaw, yaw0)])
+	release()
+	await sleep(0.7)
+	# Back and a side: come right round.
+	yaw0 = p.yaw
+	keys({"back": true, "right": true})
+	await sleep(0.7)
+	check("back + right turns the horse round to the right", wrap_pi(p.yaw - yaw0) < -1.2 and p.speed > 0.5, "turned %.2f" % wrap_pi(p.yaw - yaw0))
+	keys({"forward": true})
+	await sleep(2.5)
+	release()
+	await sleep(0.9)
 
 	# Right drag: the horse comes round to face the view.
-	yaw0 = p.yaw
+	cam0 = c.yaw
 	await mouse_button(MOUSE_BUTTON_RIGHT, true)
 	await mouse_move(-250, 0)
-	await sleep(0.5)
-	check("right drag steers the horse", absf(wrap_pi(p.yaw - yaw0) - 250 * 0.0042) < 0.08, "turned %.2f" % wrap_pi(p.yaw - yaw0))
+	await sleep(0.6)
+	check("right drag turns the view", absf(wrap_pi(c.yaw - cam0) - 250 * 0.0042) < 0.05, "turned %.2f" % wrap_pi(c.yaw - cam0))
 	check("horse faces where the view looks", off(c.yaw, p.yaw) < 0.05)
 	# Sidestep while steering.
 	var before := Vector2(p.x, p.z)

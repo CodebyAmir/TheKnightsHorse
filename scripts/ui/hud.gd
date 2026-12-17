@@ -5,8 +5,10 @@
 # Records arrive as Dictionaries:
 #   TugInfo    {angle, strength, label, danger, time01, resisting}
 #   PromptInfo {key, text, progress (optional)}
-#   MarkerInfo {x, y, behind, kind: "danger" | "safe" | "goal", label, dist}
+#   MarkerInfo {x, y, behind, kind, label, dist}
 #              x / y in viewport pixels of the stretched canvas
+#              kind: a diamond is what Sir Osric wants ("danger" red, "want" / "safe" gold);
+#              a green arrow is what the horse should do ("do", "goal")
 # Text that was HTML is markup: [b] [i] [kbd]W[/kbd] and \n (see Kit.Rich).
 extends RefCounted
 
@@ -41,15 +43,19 @@ class Pips extends Control:
 	var cur := 0
 	var max_ := 0
 	var shake := 0.0  # seconds left of the "ouch" shake
+	## Pot lids: spare protection, drawn as round pips after the shields.
+	var extra := 0
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		custom_minimum_size = Vector2(0, 22)
 
-	func set_pips(cur_: int, max__: int) -> void:
+	func set_pips(cur_: int, max__: int, extra_ := 0) -> void:
 		cur = cur_
 		max_ = max__
-		custom_minimum_size = Vector2(max_ * 19 + maxi(max_ - 1, 0) * 4, 22)
+		extra = extra_
+		var n := max_ + extra
+		custom_minimum_size = Vector2(n * 19 + maxi(n - 1, 0) * 4, 22)
 		queue_redraw()
 
 	func _draw() -> void:
@@ -68,6 +74,12 @@ class Pips extends Control:
 				K.draw_shield(self, rect, Color("2a2f3a") if hc else Color("aeb4c2"), Color.BLACK if hc else Color("5d6472"), false)
 			else:
 				K.draw_shield(self, rect, K.CLEAR, Color.BLACK if hc else Color(Color("a8946c"), 0.8), true)
+		for i in extra:
+			# A pot lid: round, with a knob.
+			var c := Vector2(dx + (max_ + i) * 23.0 + 9.5, 11.0)
+			draw_circle(c, 9.0, Color.BLACK if hc else Color("6b5a3a"), true, -1.0, true)
+			draw_circle(c, 7.2, Color("2a2f3a") if hc else Color("c9a24a"), true, -1.0, true)
+			draw_circle(c, 2.4, Color.BLACK if hc else Color("6b5a3a"), true, -1.0, true)
 
 
 ## The rein gauge: an arc, and a knob that swings to show which way he is hauling.
@@ -158,21 +170,33 @@ class Marker extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		var fill := K.GREEN
-		var edge := Color.WHITE
-		if kind == "danger":
-			fill = K.DANGER
-		elif kind == "safe":
-			fill = K.GOLD
-			edge = K.INK
-		# A diamond with one sharp corner pointing down, bobbing gently.
 		var lift := -4.2 * (0.5 - 0.5 * cos(bob * TAU))
-		draw_set_transform(Vector2(0, lift + 2.0), PI * 0.25)
-		draw_style_box(K.flat(Color(0, 0, 0, 0.3), 7), Rect2(-14, -14, 28, 28))
-		draw_set_transform(Vector2(0, lift), PI * 0.25)
-		var s := K.flat(fill, 6, 3, edge)
-		s.corner_radius_bottom_right = 2
-		draw_style_box(s, Rect2(-13, -13, 26, 26))
+		if kind == "do" or kind == "goal":
+			# What the horse should do: a green arrow pointing down at it.
+			var arrow := PackedVector2Array([Vector2(-6, -16), Vector2(6, -16), Vector2(6, -1), Vector2(15, -1), Vector2(0, 16), Vector2(-15, -1), Vector2(-6, -1)])
+			draw_set_transform(Vector2(0, lift + 2.0), 0.0)
+			draw_colored_polygon(arrow, Color(0, 0, 0, 0.3))
+			draw_set_transform(Vector2(0, lift), 0.0)
+			draw_colored_polygon(arrow, Color("3f9a3a") if not K.contrast() else Color("1f6a1f"))
+			var ring := arrow.duplicate()
+			ring.append(arrow[0])
+			draw_polyline(ring, Color.WHITE, 2.5, true)
+		else:
+			# What Sir Osric wants: a diamond. Red when it will hurt, gold when it will not.
+			var fill := K.GOLD
+			var edge := K.INK
+			if kind == "danger":
+				fill = K.DANGER
+				edge = Color.WHITE
+			draw_set_transform(Vector2(0, lift + 2.0), PI * 0.25)
+			draw_style_box(K.flat(Color(0, 0, 0, 0.3), 7), Rect2(-14, -14, 28, 28))
+			draw_set_transform(Vector2(0, lift), PI * 0.25)
+			var s := K.flat(fill, 6, 3, edge)
+			s.corner_radius_bottom_right = 2
+			draw_style_box(s, Rect2(-13, -13, 26, 26))
+			if kind == "danger":
+				draw_set_transform(Vector2(0, lift), 0.0)
+				K.draw_text(self, Vector2(-K.measure("!", K.font("bold"), 18) * 0.5, 6.0), "!", K.font("bold"), 18, Color.WHITE)
 		draw_set_transform(Vector2.ZERO, 0.0)
 		_line(label, K.font("bold"), 15, -46.0, 1.0)
 		_line(dist, K.font("medium"), 13, 22.0, 0.95)
@@ -216,6 +240,17 @@ class Hud extends CanvasLayer:
 	var _quest_text: Kit.Rich
 	var _quest_dist: Kit.Rich
 	var _quest_pulse := 0.0
+	var _task_tag: Kit.Rich
+	var _task_text: Kit.Rich
+	var _task_gap: Control
+	var _last_task := ""
+	## Short feedback in the middle of the screen: {node, age, kind}.
+	var _pop_box: Control
+	var _pops: Array = []
+	## The three one-time callouts beside the gauges (armour, Glory, stamina).
+	var _basics: Array = []
+	var _basics_step := -1
+	var _basics_t := 0.0
 	var _horse: PanelContainer
 	var _horse_name: Kit.Rich
 	var _stamina_bar: Kit.Bar
@@ -359,10 +394,22 @@ class Hud extends CanvasLayer:
 		var q_body := VBoxContainer.new()
 		q_body.add_theme_constant_override("separation", 2)
 		_quest.add_child(_quiet(q_body))
-		_quest_tag = K.text("QUEST", 13, K.BURGUNDY, {"font": "display_bold", "lh": 1.25, "font_override": K.spaced("display_bold", 13 * 0.14)})
+		_quest_tag = K.text("HIS QUEST", 13, K.BURGUNDY, {"font": "display_bold", "lh": 1.25, "font_override": K.spaced("display_bold", 13 * 0.14)})
 		q_body.add_child(_quest_tag)
-		_quest_text = K.text("", 18, K.INK, {"font": "medium", "lh": 1.25, "wrap": 294.0})
+		_quest_text = K.text("", 18, K.INK, {"font": "italic", "lh": 1.25, "wrap": 294.0})
 		q_body.add_child(_quest_text)
+		# The second layer: what that means for a horse, right now.
+		_task_gap = Control.new()
+		_task_gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_task_gap.custom_minimum_size = Vector2(0, 5)
+		_task_gap.visible = false
+		q_body.add_child(_task_gap)
+		_task_tag = K.text("YOUR JOB", 13, K.GREEN, {"font": "display_bold", "lh": 1.25, "font_override": K.spaced("display_bold", 13 * 0.14)})
+		_task_tag.visible = false
+		q_body.add_child(_task_tag)
+		_task_text = K.text("", 17, K.INK, {"font": "medium", "lh": 1.28, "wrap": 294.0})
+		_task_text.visible = false
+		q_body.add_child(_task_text)
 		_quest_dist = K.text("", 14, K.INK_SOFT, {"font": "italic", "lh": 1.3})
 		q_body.add_child(_quest_dist)
 
@@ -431,6 +478,20 @@ class Hud extends CanvasLayer:
 		_hint_text = K.text("", 18, K.PARCH, {"lh": 1.35, "bold_color": K.GOLD_BRIGHT, "wrap": 564.0})
 		_hint_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		hint_row.add_child(_hint_text)
+
+		# --- feedback in the middle of the screen, and the one-time callouts
+		_pop_box = _full(Control.new())
+		_root.add_child(_pop_box)
+		for line: String in [
+			"↑ [b]The shields are his armour.[/b] Every blow knocks one off. Lose the last and you go back to the last shrine.",
+			"↑ [b]The gold bar is his Glory.[/b] It rises when a deed goes well and falls when one goes badly. It decides your stars.",
+			"↓ [b]The green bar is your wind.[/b] Galloping, jumping, kicking and dodging use it up. Easing off brings it back; apples faster.",
+		]:
+			var call := PanelContainer.new()
+			call.visible = false
+			call.add_child(K.text(line, 16, K.PARCH, {"lh": 1.3, "bold_color": K.GOLD_BRIGHT, "wrap": 250.0}))
+			_root.add_child(_quiet(call))
+			_basics.append(call)
 
 		# --- story furniture (not hidden with the HUD)
 		_banner = VBoxContainer.new()
@@ -515,9 +576,13 @@ class Hud extends CanvasLayer:
 		_knight.add_theme_stylebox_override("panel", K.plate_box().pad(14, 12, 18, 13))
 		_quest.add_theme_stylebox_override("panel", K.plate_box().pad(18, 12, 18, 13))
 		_style_horse_plate()
-		for r in [_knight_name, _glory_num, _quest_text, _horse_name]:
+		for r in [_knight_name, _glory_num, _quest_text, _task_text, _horse_name]:
 			r.color = ink
 			r.refresh()
+		_quest_tag.color = ink if hc else K.BURGUNDY
+		_quest_tag.refresh()
+		_task_tag.color = ink if hc else K.GREEN
+		_task_tag.refresh()
 		_pips.queue_redraw()
 		_glory_bar.queue_redraw()
 		_stamina_bar.queue_redraw()
@@ -543,6 +608,15 @@ class Hud extends CanvasLayer:
 		_tug_time.set_colors(K.PARCH, K.PARCH)
 		for t in _toasts:
 			_style_toast(t.node, t.kind)
+		for t in _pops:
+			_style_pop(t.node, t.kind)
+		for call: PanelContainer in _basics:
+			var cb := K.flat(Color.BLACK if hc else Color(K.DARK, 0.92), 10, 2, Color.WHITE if hc else Color(K.GOLD, 0.8))
+			_pad(cb, 12, 8, 12, 9)
+			call.add_theme_stylebox_override("panel", cb)
+			var cr: Kit.Rich = call.get_child(0)
+			cr.color = Color.WHITE if hc else K.PARCH
+			cr.refresh()
 		_style_subtitle()
 		_last_prompt = "\n"  # rebuilt with the new colours the next time it is set
 		for id in _markers:
@@ -625,6 +699,27 @@ class Hud extends CanvasLayer:
 		r.color = col
 		r.refresh()
 
+	static func _style_pop(node: PanelContainer, kind: String) -> void:
+		var hc := Kit.contrast()
+		var edge := Color("8fc46a")
+		var col := Kit.PARCH
+		match kind:
+			"good":
+				edge = Kit.GOLD_BRIGHT
+				col = Color("ffe9a8")
+			"bad":
+				edge = Kit.DANGER
+				col = Color("ffc9bd")
+		if hc:
+			edge = Color.WHITE
+			col = Color.WHITE
+		var s := Kit.flat(Color.BLACK if hc else Color(43 / 255.0, 29 / 255.0, 18 / 255.0, 0.9), 999, 2, edge)
+		_pad(s, 18, 5, 18, 6)
+		node.add_theme_stylebox_override("panel", s)
+		var r: Kit.Rich = node.get_child(0)
+		r.color = col
+		r.refresh()
+
 	# ------------------------------------------------------------------ the public face
 
 	## Shows or hides the play HUD (plates, gauges, markers). Story furniture stays.
@@ -632,8 +727,9 @@ class Hud extends CanvasLayer:
 		_root.visible = on
 		_marker_layer.visible = on
 
-	func set_armor(cur: int, max_: int, hit := false) -> void:
-		_pips.set_pips(cur, max_)
+	## `extra`: pot lids in hand, drawn after the shields.
+	func set_armor(cur: int, max_: int, hit := false, extra := 0) -> void:
+		_pips.set_pips(cur, max_, extra)
 		if hit:
 			_pips.shake = 0.0 if K.calm() else 0.45
 
@@ -672,6 +768,39 @@ class Hud extends CanvasLayer:
 		_last_objective = text
 		_quest_text.set_text(K.escape_bb(text))
 		_quest_pulse = 0.0 if K.calm() else 0.9
+
+	## The plain instruction under the quest: what the horse should do right now.
+	func set_task(text: String) -> void:
+		if _last_task == text:
+			return
+		_last_task = text
+		var on := text != ""
+		_task_gap.visible = on
+		_task_tag.visible = on
+		_task_text.visible = on
+		_task_text.set_text(K.escape_bb(text))
+
+	## Short feedback where the player is looking: what just happened, and why.
+	## kind: "good" | "bad" | "info"
+	func pop(text: String, kind: String) -> void:
+		var node := PanelContainer.new()
+		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		node.add_child(K.text(K.escape_bb(text), 21, K.PARCH, {"font": "bold", "lh": 1.3}))
+		_style_pop(node, kind)
+		node.modulate.a = 1.0 if K.calm() else 0.0
+		_pop_box.add_child(node)
+		_pops.append({"node": node, "age": 0.0, "kind": kind})
+		while _pops.size() > 3:
+			_pops.pop_front().node.queue_free()
+		_place_pops()
+
+	## The one-time explanation of the three gauges, one short callout after another.
+	func show_basics() -> void:
+		_basics_step = 0
+		_basics_t = 0.0
+		for i in _basics.size():
+			_basics[i].visible = i == 0
+		_place()
 
 	func set_distance(metres: float) -> void:
 		var m := int(round(metres / 5.0)) * 5
@@ -791,6 +920,12 @@ class Hud extends CanvasLayer:
 		_hint_id = ""
 		_hint.visible = false
 		_seen_hints.clear()
+		_basics_step = -1
+		for call: PanelContainer in _basics:
+			call.visible = false
+		for t in _pops:
+			t.node.queue_free()
+		_pops.clear()
 
 	func banner(title: String, sub: String) -> void:
 		_card(_banner, [
@@ -932,8 +1067,22 @@ class Hud extends CanvasLayer:
 		if c.position != p:
 			c.position = p
 
+	## Newest at the bottom, a little above the horse; older ones stacked above it, drifting up.
+	func _place_pops() -> void:
+		var y := _size.y * 0.34
+		for i in range(_pops.size() - 1, -1, -1):
+			var t: Dictionary = _pops[i]
+			var node: PanelContainer = t.node
+			var m := node.get_combined_minimum_size()
+			node.size = m
+			var rise := 0.0 if K.calm() else -22.0 * clampf(float(t.age) / 2.2, 0.0, 1.0)
+			node.position = Vector2(round(_size.x * 0.5 - m.x * 0.5), round(y - m.y + rise))
+			y -= m.y + 6.0
+
 	func _place_toasts() -> void:
 		var y := 122.0
+		if _basics_step == 0 or _basics_step == 1:
+			y += _basics[_basics_step].get_combined_minimum_size().y + 8.0
 		for t in _toasts:
 			var node: PanelContainer = t.node
 			var m := node.get_combined_minimum_size()
@@ -979,7 +1128,12 @@ class Hud extends CanvasLayer:
 			_pin(_tug_label, w * 0.5, top + 70.0, 0.5, 0)
 			_tug_time.position = Vector2(round(w * 0.5 - 85.0), round(top + 70.0 + label_h + 6.0))
 			_tug_time.size = Vector2(170, 5)
+		if _basics_step == 0 or _basics_step == 1:
+			_pin(_basics[_basics_step], 18, 122, 0, 0)
+		elif _basics_step == 2:
+			_pin(_basics[2], 18, h - 18.0 - _horse.size.y - 10.0, 0, 1)
 		_place_toasts()
+		_place_pops()
 
 		if _sub.visible:
 			_pin(_sub, w * 0.5, h - 34.0, 0.5, 1, 0, _sub_w())
@@ -1048,6 +1202,35 @@ class Hud extends CanvasLayer:
 				node.modulate.a = 1.0 - clampf((t.age - 3.2) / 0.4, 0.0, 1.0)
 			else:
 				node.modulate.a = 1.0
+
+		# Pops: appear, drift up, fade.
+		for i in range(_pops.size() - 1, -1, -1):
+			var t: Dictionary = _pops[i]
+			t.age += dt
+			var node: PanelContainer = t.node
+			if t.age >= 2.2:
+				node.queue_free()
+				_pops.remove_at(i)
+			elif calm:
+				node.modulate.a = 1.0
+			elif t.age < 0.12:
+				node.modulate.a = t.age / 0.12
+			elif t.age > 1.7:
+				node.modulate.a = 1.0 - clampf((t.age - 1.7) / 0.5, 0.0, 1.0)
+			else:
+				node.modulate.a = 1.0
+
+		# The callouts beside the gauges take turns, while the HUD is up.
+		if _basics_step >= 0 and _root.visible and not get_tree().paused:
+			_basics_t += dt
+			if _basics_t >= 7.5:
+				_basics_t = 0.0
+				_basics[_basics_step].visible = false
+				_basics_step += 1
+				if _basics_step >= _basics.size():
+					_basics_step = -1
+				else:
+					_basics[_basics_step].visible = true
 
 		# Cards.
 		if _banner_t >= 0.0:

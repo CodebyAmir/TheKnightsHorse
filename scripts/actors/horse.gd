@@ -1,12 +1,15 @@
 # Pudding: a stout palomino with opinions.
-# Built from simple shapes on pivots and animated entirely in code, so every
-# motion (gaits, jumps, kicks, ear flicks, the unimpressed half-blink) can react
-# to what is happening in the game.
+# A tree of joints (pivots) animated entirely in code, so every motion (gaits, jumps,
+# kicks, ear flicks, the unimpressed half-blink) can react to what is happening in the
+# game. The joints carry no shapes: one smooth skinned mesh (sculpted in
+# actors/horse_model.gd, baked by tools/build_chars.gd) follows them through a skeleton.
 # Use as:  const HorseM = preload("res://scripts/actors/horse.gd")
 extends RefCounted
 
 const B = preload("res://scripts/gfx/build.gd")
 const M = preload("res://scripts/core/mathx.gd")
+const RigM = preload("res://scripts/gfx/rig.gd")
+const HorseModel = preload("res://scripts/actors/horse_model.gd")
 
 const BODY_Y := 1.26
 
@@ -33,57 +36,15 @@ const GAITS := {
 }
 
 
-## The rotation three.js gives `quaternion.setFromUnitVectors((0, 1, 0), dir)`.
-static func _quat_from_up(dir: Vector3) -> Quaternion:
-	var r := dir.y + 1.0
-	if r < 0.0000001:
-		# Pointing straight down: three.js picks a half turn around Z.
-		return Quaternion(0.0, 0.0, 1.0, 0.0)
-	return Quaternion(dir.z, 0.0, -dir.x, r).normalized()
+static var _skin_mat: ShaderMaterial
 
 
-## A tapered cylinder between two points in the parent's space.
-## `squash` is the mesh's own scale (applied before it is turned to point along a -> b).
-static func _strut(parent: Node, a: Vector3, b: Vector3, r_a: float, r_b: float, m: Material, seg := 7, squash := Vector3.ONE) -> MeshInstance3D:
-	var v := b - a
-	var length := v.length()
-	var mesh := B.cyl(r_b, r_a, length, m, 0.0, 0.0, 0.0, seg)
-	mesh.transform = Transform3D(Basis(_quat_from_up(v / length)) * Basis.from_scale(squash), (a + b) / 2.0)
-	parent.add_child(mesh)
-	return mesh
-
-
-## Ring like three.js TorusGeometry: lies in the XY plane, around the Z axis.
-## `arc` < TAU leaves the ends open, as the original does.
-static func _torus_tris(radius: float, tube: float, radial_seg: int, tubular_seg: int, arc := TAU) -> PackedVector3Array:
-	var t := PackedVector3Array()
-	for j in range(1, radial_seg + 1):
-		var v0 := float(j - 1) / radial_seg * TAU
-		var v1 := float(j) / radial_seg * TAU
-		for i in range(1, tubular_seg + 1):
-			var u0 := float(i - 1) / tubular_seg * arc
-			var u1 := float(i) / tubular_seg * arc
-			var a := Vector3((radius + tube * cos(v1)) * cos(u0), (radius + tube * cos(v1)) * sin(u0), tube * sin(v1))
-			var b := Vector3((radius + tube * cos(v0)) * cos(u0), (radius + tube * cos(v0)) * sin(u0), tube * sin(v0))
-			var c := Vector3((radius + tube * cos(v0)) * cos(u1), (radius + tube * cos(v0)) * sin(u1), tube * sin(v0))
-			var d := Vector3((radius + tube * cos(v1)) * cos(u1), (radius + tube * cos(v1)) * sin(u1), tube * sin(v1))
-			# Wind both triangles so they face away from the middle of the tube.
-			var um := (u0 + u1) / 2.0
-			var mid := Vector3(radius * cos(um), radius * sin(um), 0.0)
-			for tri in [[a, b, d], [b, c, d]]:
-				var p0: Vector3 = tri[0]
-				var p1: Vector3 = tri[1]
-				var p2: Vector3 = tri[2]
-				if (p1 - p0).cross(p2 - p0).dot((p0 + p1 + p2) / 3.0 - mid) < 0.0:
-					t.append_array([p0, p2, p1])
-				else:
-					t.append_array([p0, p1, p2])
-	return t
-
-
-static func _torus(radius: float, tube: float, radial_seg: int, tubular_seg: int, m: Material, arc := TAU) -> MeshInstance3D:
-	var key := "torus|%s|%s|%d|%d|%s" % [radius, tube, radial_seg, tubular_seg, arc]
-	return B.shape(key, _torus_tris(radius, tube, radial_seg, tubular_seg, arc), m)
+## The painted material every character's skin is drawn with (shaders/char.gdshader).
+static func skin_material() -> ShaderMaterial:
+	if _skin_mat == null:
+		_skin_mat = ShaderMaterial.new()
+		_skin_mat.shader = load("res://shaders/char.gdshader")
+	return _skin_mat
 
 
 ## World position of a node, also when it is not (yet) inside the scene tree.
@@ -146,17 +107,23 @@ class Horse:
 	## Tip of the muzzle, for eating effects.
 	var mouth: Node3D = B.pivot()
 
-	var barrel: MeshInstance3D
+	## The joints. They carry no shapes of their own: the skin (one mesh) follows them.
+	var barrel: Node3D
 	var neck: Node3D
 	var neck2: Node3D
 	var head: Node3D
+	var skull: Node3D
 	var jaw: Node3D
 	var ear_l: Node3D
 	var ear_r: Node3D
-	var lid_l: MeshInstance3D
-	var lid_r: MeshInstance3D
-	var nostril_l: MeshInstance3D
-	var nostril_r: MeshInstance3D
+	var lid_l: Node3D
+	var lid_r: Node3D
+	var nostril_l: Node3D
+	var nostril_r: Node3D
+	## The skeleton and skinned mesh that follow the joints.
+	var rig: RigM.Rig
+	var _lid_bones: Array = []
+	var _nostril_bones: Array = []
 	var legs: Array[Leg] = []
 	var tail: Array[Node3D] = []
 	var mane: Array[Node3D] = []
@@ -212,97 +179,39 @@ class Horse:
 	var _o_stance := false
 
 	func _init() -> void:
-		var coat := B.mat(COAT)
-		var coat_dark := B.mat(COAT_DARK)
-		var cream := B.mat(CREAM)
-		var hoof_m := B.mat(HOOF, {"rough": 0.6})
-		var leather := B.mat(LEATHER)
-		var leather_dark := B.mat(LEATHER_DARK)
-		var cloth := B.mat(CLOTH)
-		var gold := B.mat(GOLD, {"rough": 0.4, "metal": 0.6})
-
 		body = B.pivot(0, BODY_Y, 0, root)
 
-		# ---- torso
-		# A capsule lying along Z. (Turned first so its 9 sides sit as in the original,
-		# which has a corner on the horse's right and a flat on its left.)
-		var barrel_tris: PackedVector3Array = Transform3D(Basis(Vector3.RIGHT, PI / 2.0) * Basis(Vector3.UP, -PI / 2.0), Vector3.ZERO) * B.capsule_tris(0.41, 0.9, 3, 9)
-		barrel = B.shape("horse_barrel", barrel_tris, coat)
+		# ---- torso: the ribs are a joint of their own, so that breathing can swell them
+		barrel = B.pivot(0, 0, 0, body)
 		barrel.scale = Vector3(0.96, 1, 1)
-		body.add_child(barrel)
-		var chest := B.ball(0.45, coat, 0, 0.0, 0.54, 9, 7)
-		chest.scale = Vector3(0.95, 1.02, 0.95)
-		var rump := B.ball(0.48, coat, 0, 0.04, -0.54, 9, 7)
-		rump.scale = Vector3(0.97, 1, 1)
-		var belly := B.ball(0.36, coat_dark, 0, -0.16, 0.02, 8, 6)
-		belly.scale = Vector3(0.95, 0.75, 1.5)
-		var withers := B.ball(0.2, coat, 0, 0.36, 0.4, 7, 5)
-		withers.scale = Vector3(0.8, 0.8, 1.3)
-		B.add(body, [chest, rump, belly, withers])
 
 		# ---- neck and head (all joints rest at zero rotation)
 		neck = B.pivot(0, 0.2, 0.66, body)
-		Self_._strut(neck, Vector3(0, -0.08, -0.1), Vector3(0, 0.36, 0.3), 0.27, 0.19, coat, 8, Vector3(0.82, 1, 1))
 		neck2 = B.pivot(0, 0.36, 0.3, neck)
-		Self_._strut(neck2, Vector3(0, -0.02, -0.02), Vector3(0, 0.32, 0.24), 0.19, 0.15, coat, 8, Vector3(0.8, 1, 1))
-		neck2.add_child(B.ball(0.19, coat, 0, 0, 0, 7, 5))
 		head = B.pivot(0, 0.32, 0.24, neck2)
-		head.add_child(B.ball(0.16, coat, 0, 0, 0, 7, 5))
-
 		# Skull points forward and down ~40 degrees; modelled along +Y of this group.
-		var skull := B.pivot(0, 0.02, 0, head)
+		skull = B.pivot(0, 0.02, 0, head)
 		skull.rotation.x = 2.27
-		var cranium := B.box(0.25, 0.3, 0.27, coat, 0, 0.13, 0)
-		var bridge := B.box(0.19, 0.28, 0.2, coat, 0, 0.38, -0.02)
-		var nose := B.box(0.2, 0.13, 0.19, B.mat(MUZZLE), 0, 0.57, -0.01)
-		var blaze := B.box(0.085, 0.46, 0.02, cream, 0, 0.3, -0.135)
-		blaze.rotation.x = 0.07
-		var cheek_l := B.ball(0.11, coat, 0.1, 0.1, 0.07, 6, 5)
-		var cheek_r := B.ball(0.11, coat, -0.1, 0.1, 0.07, 6, 5)
-		B.add(skull, [cranium, bridge, nose, blaze, cheek_l, cheek_r])
 		# Lower jaw opens for chewing and whinnying.
 		jaw = B.pivot(0, 0.2, 0.11, skull)
-		jaw.add_child(B.box(0.15, 0.36, 0.06, coat_dark, 0, 0.18, 0.02))
-		jaw.add_child(B.box(0.16, 0.08, 0.07, B.mat(MUZZLE), 0, 0.38, 0.02))
-		# Nostrils.
-		var dark := B.mat(0x2a1f1a)
-		nostril_l = B.ball(0.026, dark, 0.07, 0.61, -0.09, 5, 4)
-		nostril_r = B.ball(0.026, dark, -0.07, 0.61, -0.09, 5, 4)
-		B.add(skull, [nostril_l, nostril_r])
-		# Eyes: big, dark, a little glint, and lids that can go flat with disapproval.
-		var eye_m := B.mat(0x1d1512, {"rough": 0.25})
-		var glint := B.mat(0xffffff, {"emissive": 0x888888})
-		for side in [1.0, -1.0]:
-			var eye := B.ball(0.048, eye_m, side * 0.122, 0.13, -0.03, 7, 6)
-			var g := B.ball(0.013, glint, side * 0.158, 0.115, -0.05, 4, 3)
-			var lid_mesh := B.box(0.03, 0.12, 0.115, coat, side * 0.142, 0.13, -0.1)
-			B.add(skull, [eye, g, lid_mesh])
-			if side == 1.0:
-				lid_l = lid_mesh
-			else:
-				lid_r = lid_mesh
-		# Bridle.
-		skull.add_child(B.box(0.215, 0.035, 0.215, leather, 0, 0.47, -0.02))  # noseband
-		skull.add_child(B.box(0.265, 0.035, 0.06, leather, 0, 0.02, -0.12))  # browband
-		for side in [1.0, -1.0]:
-			skull.add_child(B.box(0.02, 0.44, 0.04, leather, side * 0.128, 0.26, 0.03))  # cheek strap
-			var ring := Self_._torus(0.035, 0.01, 4, 8, gold)
-			ring.position = Vector3(side * 0.115, 0.5, 0.05)
-			ring.rotation.y = PI / 2.0
-			ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			skull.add_child(ring)
+		nostril_l = B.pivot(0.07, 0.61, -0.09, skull)
+		nostril_r = B.pivot(-0.07, 0.61, -0.09, skull)
+		# Lids that can go flat with disapproval (their height says how far they are shut).
+		lid_l = B.pivot(0.142, 0.13, -0.1, skull)
+		lid_r = B.pivot(-0.142, 0.13, -0.1, skull)
 		bit_l.position = Vector3(0.12, 0.5, 0.06)
 		bit_r.position = Vector3(-0.12, 0.5, 0.06)
 		mouth.position = Vector3(0, 0.64, 0.02)
 		B.add(skull, [bit_l, bit_r, mouth])
 
 		# Ears live on the head pivot so "forward" and "pinned back" are simple rotations.
-		ear_l = _mk_ear(1.0, coat)
-		ear_r = _mk_ear(-1.0, coat)
+		ear_l = B.pivot(0.085, 0.1, -0.04, head)
+		ear_l.rotation = Vector3(0.3, 0.25, 0.22)
+		ear_r = B.pivot(-0.085, 0.1, -0.04, head)
+		ear_r.rotation = Vector3(0.3, -0.25, -0.22)
 
-		# Forelock and mane: cream tufts that flop to one side.
+		# Forelock and mane: locks that flop to one side.
 		var fore := B.pivot(0, 0.1, 0.02, head)
-		fore.add_child(B.box(0.11, 0.17, 0.05, cream, 0, -0.03, 0.08))
 		fore.rotation.x = 0.35
 		mane.append(fore)
 		var mane_spots := [
@@ -311,111 +220,66 @@ class Horse:
 		]
 		for spot in mane_spots:
 			var p := B.pivot(0, spot[1], spot[2], spot[0])
-			var tuft := B.box(0.07, 0.25, 0.16, cream, 0.04, -0.07, 0)
-			tuft.rotation.x = 0.65
-			p.add_child(tuft)
+			p.rotation.z = -0.5
 			mane.append(p)
 
 		# ---- legs
-		_mk_leg(0, 1.0, false, coat, cream, hoof_m)
-		_mk_leg(1, -1.0, false, coat, cream, hoof_m)
-		_mk_leg(2, 1.0, true, coat, cream, hoof_m)
-		_mk_leg(3, -1.0, true, coat, cream, hoof_m)
+		_mk_leg(1.0, false)
+		_mk_leg(-1.0, false)
+		_mk_leg(1.0, true)
+		_mk_leg(-1.0, true)
 
-		# ---- tail: a chain of cream segments driven by springs
+		# ---- tail: a chain of joints driven by springs
 		var parent := B.pivot(0, 0.24, -0.96, body)
 		tail.append(parent)
-		# [dy, dz, rA, rB]
-		var tail_shape := [
-			[-0.1, -0.13, 0.08, 0.105], [-0.27, -0.07, 0.105, 0.13], [-0.3, 0.0, 0.13, 0.115], [-0.29, 0.03, 0.115, 0.035],
-		]
-		for i in tail_shape.size():
-			var dy: float = tail_shape[i][0]
-			var dz: float = tail_shape[i][1]
-			Self_._strut(parent, Vector3.ZERO, Vector3(0, dy, dz), tail_shape[i][2], tail_shape[i][3], cream, 6)
-			if i < tail_shape.size() - 1:
-				parent = B.pivot(0, dy, dz, parent)
-				tail.append(parent)
+		for step in [[-0.1, -0.13], [-0.27, -0.07], [-0.3, 0.0]]:
+			parent = B.pivot(0, step[0], step[1], parent)
+			tail.append(parent)
 
 		# ---- tack
-		var blanket := B.box(0.9, 0.05, 0.86, cloth, 0, 0.4, -0.06)
-		var blanket_l := B.box(0.05, 0.34, 0.8, cloth, 0.43, 0.25, -0.06)
-		blanket_l.rotation.z = -0.28
-		var blanket_r := B.box(0.05, 0.34, 0.8, cloth, -0.43, 0.25, -0.06)
-		blanket_r.rotation.z = 0.28
-		var trim_l := B.box(0.055, 0.04, 0.82, gold, 0.475, 0.09, -0.06)
-		trim_l.rotation.z = -0.28
-		var trim_r := B.box(0.055, 0.04, 0.82, gold, -0.475, 0.09, -0.06)
-		trim_r.rotation.z = 0.28
-		var seat := B.box(0.44, 0.09, 0.56, leather, 0, 0.46, -0.06)
-		var pommel := B.box(0.26, 0.16, 0.1, leather_dark, 0, 0.53, 0.22)
-		var cantle := B.box(0.4, 0.2, 0.09, leather_dark, 0, 0.55, -0.35)
-		cantle.rotation.x = -0.25
-		var girth := Self_._torus(0.43, 0.035, 5, 14, leather_dark)
-		girth.position = Vector3(0, 0.0, 0.1)
-		girth.scale = Vector3(0.97, 1.04, 1)
-		var breast := Self_._torus(0.44, 0.03, 5, 14, leather, PI)
-		breast.position = Vector3(0, 0.06, 0.52)
-		breast.rotation = Vector3(PI / 2.0, 0, 0)
-		breast.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var medal := B.ball(0.06, gold, 0, 0.02, 0.985, 6, 4)
-		medal.scale = Vector3(1, 1, 0.4)
-		# Bedroll and a saddlebag: he packed for glory, mostly snacks.
-		var bedroll := B.cyl(0.11, 0.11, 0.6, B.mat(0x6f8a5a), 0, 0.5, -0.56, 8)
-		bedroll.rotation.z = PI / 2.0
-		var bag := B.box(0.12, 0.26, 0.3, leather, 0.47, 0.2, -0.52)
-		bag.rotation.z = -0.2
-		var bag_flap := B.box(0.13, 0.1, 0.31, leather_dark, 0.485, 0.3, -0.52)
-		bag_flap.rotation.z = -0.2
-		B.add(body, [blanket, blanket_l, blanket_r, trim_l, trim_r, seat, pommel, cantle, girth, breast, medal, bedroll, bag, bag_flap])
 		for side in [1.0, -1.0]:
-			var s := B.pivot(side * 0.44, 0.34, 0.02, body)
-			s.add_child(B.box(0.025, 0.5, 0.05, leather_dark, 0, -0.25, 0))
-			var iron := Self_._torus(0.075, 0.016, 4, 8, B.mat(0xb9b9c0, {"metal": 0.7, "rough": 0.35}))
-			iron.position = Vector3(0, -0.56, 0)
-			iron.rotation.y = PI / 2.0
-			iron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			s.add_child(iron)
-			stirrups.append(s)
-
+			stirrups.append(B.pivot(side * 0.44, 0.34, 0.02, body))
 		rider_mount = B.pivot(0, 0.5, -0.07, body)
 
-	func _mk_ear(side: float, coat: Material) -> Node3D:
-		# A cone standing on the ear pivot.
-		var ear_tris := B.moved(B.cyl_tris(0.0, 0.055, 0.19, 5), Vector3(0, 0.095, 0))
-		var p := B.pivot(side * 0.085, 0.1, -0.04, head)
-		var e := B.shape("horse_ear", ear_tris, coat)
-		e.scale = Vector3(1, 1, 0.6)
-		var inner := B.shape("horse_ear", ear_tris, B.mat(MUZZLE))
-		inner.scale = Vector3(0.6, 0.8, 0.3)
-		inner.position.z = 0.018
-		inner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		B.add(p, [e, inner])
-		return p
+		# ---- the skin: one mesh on a skeleton that copies these joints (see gfx/rig.gd)
+		rig = RigM.Rig.new(root)
+		var joints := {
+			"body": body, "barrel": barrel, "neck": neck, "neck2": neck2, "head": head, "jaw": jaw, "ear_l": ear_l, "ear_r": ear_r,
+			"stirrup_l": stirrups[0], "stirrup_r": stirrups[1],
+		}
+		var leg_names := ["fl", "fr", "hl", "hr"]
+		for i in 4:
+			joints[leg_names[i] + "_hip"] = legs[i].hip
+			joints[leg_names[i] + "_knee"] = legs[i].knee
+			joints[leg_names[i] + "_fet"] = legs[i].fet
+		for i in tail.size():
+			joints["tail%d" % i] = tail[i]
+		for i in mane.size():
+			joints["mane%d" % i] = mane[i]
+		var head_to_skull := skull.transform
+		for bn: Array in HorseModel.BONES:
+			var bname: String = bn[0]
+			if joints.has(bname):
+				rig.bone(bname, joints[bname], bn[1])
+			elif bname.begins_with("lid"):
+				rig.extra(bname, bn[1], HorseModel.lid_rest(head_to_skull, 1.0 if bname == "lid_l" else -1.0))
+			else:
+				var side := 1.0 if bname.ends_with("_l") else -1.0
+				rig.extra(bname, bn[1], Transform3D(head_to_skull.basis, head_to_skull * Vector3(0.05 * side, 0.6, -0.05)))
+		_lid_bones = [rig.index["lid_l"], rig.index["lid_r"]]
+		_nostril_bones = [rig.index["nostril_l"], rig.index["nostril_r"]]
+		rig.attach(HorseModel.mesh_for(self), Self_.skin_material())
 
-	func _mk_leg(i: int, side: float, hind: bool, coat: Material, cream: Material, hoof_m: Material) -> void:
-		var sock := [true, false, true, true]  # one leg without a sock, for character
+	func _mk_leg(side: float, hind: bool) -> void:
 		var hip := B.pivot(side * (0.25 if hind else 0.24), -0.08 if hind else -0.12, -0.58 if hind else 0.55, body)
-		var lower_m: Material = cream if sock[i] else coat
 		var knee: Node3D
 		var fet: Node3D
 		if not hind:
-			hip.add_child(B.ball(0.17, coat, 0, 0.02, 0, 6, 5))
-			Self_._strut(hip, Vector3(0, 0, 0), Vector3(0, -0.52, 0), 0.13, 0.085, coat)
 			knee = B.pivot(0, -0.52, 0, hip)
-			knee.add_child(B.ball(0.092, coat, 0, 0, 0, 6, 4))
-			Self_._strut(knee, Vector3(0, 0, 0), Vector3(0, -0.48, 0), 0.078, 0.066, lower_m)
 			fet = B.pivot(0, -0.48, 0, knee)
 		else:
-			hip.add_child(B.ball(0.21, coat, 0, 0.04, 0.02, 6, 5))
-			Self_._strut(hip, Vector3(0, 0.02, 0.02), Vector3(0, -0.538, -0.155), 0.17, 0.095, coat)
 			knee = B.pivot(0, -0.538, -0.155, hip)
-			knee.add_child(B.ball(0.098, coat, 0, 0, 0, 6, 4))
-			Self_._strut(knee, Vector3(0, 0, 0), Vector3(0, -0.488, 0.109), 0.085, 0.066, lower_m)
 			fet = B.pivot(0, -0.488, 0.109, knee)
-		fet.add_child(B.ball(0.075, lower_m, 0, 0, 0, 6, 4))
-		var hoof := B.cyl(0.075, 0.1, 0.14, hoof_m, 0, -0.07, 0.012, 7)
-		fet.add_child(hoof)
 		var tip := B.pivot(0, -0.14, 0, fet)
 		var leg := Leg.new()
 		leg.hip = hip
@@ -791,3 +655,11 @@ class Horse:
 		var st := stirrup_spring.update(clampf(d_accel * 0.04, -0.5, 0.5) + bob * 2.0, dt)
 		for s in stirrups:
 			s.rotation.x = st
+
+		# ---- hand the pose to the skin
+		for i in 2:
+			var lid_rest: Transform3D = rig.rest(_lid_bones[i])
+			rig.set_pose(_lid_bones[i], Transform3D(lid_rest.basis * Basis(Vector3(0, 0, 1), -1.1 * lid_amt), lid_rest.origin))
+			var nos_rest: Transform3D = rig.rest(_nostril_bones[i])
+			rig.set_pose(_nostril_bones[i], Transform3D(nos_rest.basis.scaled(Vector3.ONE * (1.0 + (flare - 1.0) * 0.55)), nos_rest.origin))
+		rig.sync()

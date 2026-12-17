@@ -63,6 +63,8 @@ class Level:
 	# Things that move or change.
 	var windmill_blades: Node3D = B.pivot()
 	var windmill_angle := 0.0
+	## Radians a second the sails turn (the difficulty changes it: scripts/game/story.gd).
+	var windmill_rate := 0.75
 	## {pivot: Node3D, collider: Collider, open: bool, swing: float, vel: float}
 	var gate: Dictionary
 	## {group: Node3D, collider: Collider, broken: bool, x: float, z: float}
@@ -926,7 +928,7 @@ class Level:
 		terrain.update(time)
 		river.update(dt, time)
 		# Windmill turns steadily; it is not trying to hurt anyone.
-		windmill_angle = fmod(windmill_angle + dt * 0.75, TAU)
+		windmill_angle = fmod(windmill_angle + dt * windmill_rate, TAU)
 		windmill_blades.rotation.z = -windmill_angle
 
 		# Gate swings open on a spring and settles.

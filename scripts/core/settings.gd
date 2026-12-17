@@ -5,15 +5,16 @@ extends Node
 signal changed
 
 const ACTIONS := [
-	{"id": "forward", "label": "Move forward", "hint": "Walk on. Both mouse buttons do the same."},
+	{"id": "forward", "label": "Go forward", "hint": "Away from the camera. Both mouse buttons do the same."},
 	{"id": "back", "label": "Slow down / back up", "hint": "Dig your hooves in."},
-	{"id": "left", "label": "Turn left", "hint": "Sidesteps while the right mouse button steers."},
-	{"id": "right", "label": "Turn right", "hint": "Sidesteps while the right mouse button steers."},
+	{"id": "left", "label": "Go left", "hint": "Heads to the left of the view. Sidesteps while the right mouse button steers."},
+	{"id": "right", "label": "Go right", "hint": "Heads to the right of the view. Sidesteps while the right mouse button steers."},
 	{"id": "autorun", "label": "Keep going (toggle)", "hint": "Walks on by itself until you stop it."},
 	{"id": "gallop", "label": "Gallop", "hint": "Fast, but it uses stamina."},
 	{"id": "walk", "label": "Walk quietly", "hint": "Slow and careful."},
 	{"id": "jump", "label": "Jump", "hint": "Fences, gaps, small dignities."},
 	{"id": "kick", "label": "Kick", "hint": "Front hooves or back, whichever end is nearer the problem."},
+	{"id": "dodge", "label": "Dodge", "hint": "A quick hop the way you are steering, or backwards. Nothing can hit you mid-hop. Uses stamina."},
 	{"id": "interact", "label": "Eat / nudge", "hint": "Apples, hay, water, anything edible."},
 	{"id": "whinny", "label": "Whinny", "hint": "Call Sir Osric back, startle things."},
 	{"id": "buck", "label": "Buck him off (hold)", "hint": "When he will not listen. He sulks."},
@@ -33,6 +34,7 @@ const DEFAULT_BINDINGS := {
 	"walk": ["C", "X"],
 	"jump": ["Space"],
 	"kick": ["F"],
+	"dodge": ["Ctrl", "V"],
 	"interact": ["E"],
 	"whinny": ["Q"],
 	"buck": ["B"],

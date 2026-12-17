@@ -10,6 +10,7 @@
 #   on_water(kind, strength)   (optional) kind: "enter" | "leave" | "swim"; strength 0..1
 #   on_leap(ids)        (optional) landed after sailing clean over these obstacles (collider indexes)
 #   aim_kick() -> int   (optional) +1 if the nearest thing worth kicking is in front, -1 if behind
+#   on_dodge(dir_x, dir_z)   (optional) the horse hopped out of the way, in this world direction
 extends RefCounted
 
 const M = preload("res://scripts/core/mathx.gd")
@@ -20,6 +21,12 @@ const SPEED := {"walk": 2.4, "trot": 6.6, "gallop": 13.6, "back": 1.7}
 const RADIUS := 0.85
 const GRAVITY := 17.0
 const JUMP_V := 7.4
+## The dodge: a quick hop of about 2.6 m. Nothing can hurt Sir Osric for DODGE_SAFE seconds.
+const DODGE_SPEED := 10.5
+const DODGE_TIME := 0.34
+const DODGE_SAFE := 0.5
+const DODGE_COOLDOWN := 0.75
+const DODGE_COST := 12.0
 
 
 class Player:
@@ -88,7 +95,12 @@ class Player:
 	var strafe := 0.0
 	## Walking on by itself (the "keep going" key).
 	var autorun := false
-	var _key_turn := 0.0
+	## Dodge: seconds left of the hop, its world direction, seconds of safety left, and the wait before the next.
+	var dodge_t := 0.0
+	var dodge_x := 0.0
+	var dodge_z := 0.0
+	var dodge_safe := 0.0
+	var dodge_cd := 0.0
 
 	var drive = HorseM.HorseDrive.new()
 
@@ -112,6 +124,10 @@ class Player:
 	func galloping() -> bool:
 		return speed > 9.0
 
+	## Mid-hop: blows miss.
+	func dodging() -> bool:
+		return dodge_safe > 0.0
+
 	## 0..1 progress of holding the buck button.
 	func buck_charge() -> float:
 		return M.clamp01(buck_hold / 0.5)
@@ -123,12 +139,14 @@ class Player:
 		speed = 0.0
 		strafe = 0.0
 		autorun = false
-		_key_turn = 0.0
 		vy = 0.0
 		grounded = true
 		y = level.ground_at(x, z, 99)
 		kick_t = -1.0
 		buck_t = -1.0
+		dodge_t = 0.0
+		dodge_safe = 0.0
+		dodge_cd = 0.0
 		eating = null
 		swimming = false
 		current = Vector2.ZERO
@@ -160,6 +178,8 @@ class Player:
 		var t = lv.terrain
 		var prev_speed := speed
 		whinny_cd -= dt
+		dodge_cd -= dt
+		dodge_safe = maxf(0.0, dodge_safe - dt)
 		stray_cd -= dt
 		bump_cd -= dt
 
@@ -169,10 +189,11 @@ class Player:
 		var speed_back: float = SPEED.back
 
 		# ------------------------------------------------ what the player is asking for
-		# Keys work as in World of Warcraft: forward and back go, left and right TURN the
-		# horse. Holding the right mouse button steers instead (the horse turns to face
-		# where the camera looks, and left/right sidestep); both mouse buttons walk on.
-		# A gamepad stick simply points where to go, relative to the camera.
+		# Keys and stick point where to go, measured from where the camera looks: forward
+		# is away from it, left and right are its left and right (as in Red Dead or The
+		# Witcher). Straight back digs in and then backs up. Holding the right mouse button
+		# steers instead: the horse turns to face where the camera looks and left/right
+		# sidestep; both mouse buttons walk on.
 		var kx: float = Controls.key_x
 		var ky: float = Controls.key_y
 		var sx: float = Controls.stick_x
@@ -180,8 +201,7 @@ class Player:
 		var want_yaw := yaw
 		var throttle := 0.0
 		var braking := false
-		var chase := 0  # 0 = turn keys, 1 = swing round to want_yaw (stick, script), 2 = mouse steering
-		var key_turn := 0.0
+		var chase := 0  # 0 = carry straight on, 1 = swing round to want_yaw (keys, stick, script), 2 = mouse steering
 		var side := 0.0
 		var locked := frozen or busy()
 		if frozen:
@@ -213,17 +233,24 @@ class Player:
 			else:
 				if ky != 0.0 or both:
 					autorun = false
-				if ky < 0.0:
-					braking = true
-				elif ky > 0.0 or both or autorun:
-					throttle = 1.0
 				if Controls.steering():
+					if ky < 0.0:
+						braking = true
+					elif ky > 0.0 or both or autorun:
+						throttle = 1.0
 					want_yaw = cam_yaw
 					chase = 2
 					side = kx
-				else:
-					key_turn = -kx  # a turn to the right is a falling yaw
-		_key_turn = M.damp(_key_turn, key_turn, 18, dt)
+				elif ky < 0.0 and kx == 0.0:
+					braking = true  # straight back = dig in, then back up
+				elif kx != 0.0 or ky > 0.0:
+					var cfx := sin(cam_yaw)
+					var cfz := cos(cam_yaw)
+					want_yaw = atan2(cfx * ky + -cfz * kx, cfz * ky + cfx * kx)
+					throttle = 1.0
+					chase = 1
+				elif autorun:
+					throttle = 1.0
 
 		# Gallop: hold, or toggle if the player prefers.
 		var want_gallop := false
@@ -274,7 +301,12 @@ class Player:
 			top = minf(top, lerpf(5.0, 2.6, M.clamp01((water - 0.35) / 0.9)))
 		var target := top * throttle
 		var diff := M.angle_diff(yaw, want_yaw)
-		if absf(diff) > 1.3:
+		if chase == 1 and auto_target == null:
+			# Asked to go somewhere it is not facing, a horse at a walk comes round almost
+			# on the spot and then sets off; at speed it only checks its stride.
+			var sharp := M.clamp01((absf(diff) - 0.5) / 1.1)
+			target *= lerpf(1.0, lerpf(0.2, 0.45, M.clamp01(absf(speed) / 7.0)), sharp)
+		elif absf(diff) > 1.3:
 			target *= 0.45  # slow down for sharp turns
 		if braking:
 			target = 0.0 if speed > 0.6 else -speed_back
@@ -303,8 +335,6 @@ class Player:
 			elif chase == 1:
 				if throttle > 0.0:
 					turn = clampf(diff * 6.0, -max_turn, max_turn)
-			else:
-				turn = _key_turn * max_turn
 		if not grounded:
 			turn *= 0.35
 		elif swimming:
@@ -364,6 +394,32 @@ class Player:
 				# Whichever end is nearer the problem.
 				kick_front = ev.has("aim_kick") and ev.aim_kick.call() > 0
 				horse.play("strike" if kick_front else "kick")
+			elif Controls.pressed("dodge") and dodge_cd <= 0.0 and stamina >= DODGE_COST * 0.5 and water < 0.9:
+				# A hop the way the player is steering (as seen from the camera), or straight
+				# back if no direction is held.
+				var hx := kx if absf(kx) + absf(ky) > 0.0 else sx
+				var hy := ky if absf(kx) + absf(ky) > 0.0 else sy
+				if M.hypot(hx, hy) > 0.3:
+					var cfx := sin(cam_yaw)
+					var cfz := cos(cam_yaw)
+					var l := M.hypot(hx, hy)
+					dodge_x = (cfx * hy - cfz * hx) / l
+					dodge_z = (cfz * hy + cfx * hx) / l
+				else:
+					dodge_x = -sin(yaw)
+					dodge_z = -cos(yaw)
+				dodge_t = DODGE_TIME
+				dodge_safe = DODGE_SAFE
+				dodge_cd = DODGE_COOLDOWN
+				stamina = maxf(0.0, stamina - DODGE_COST)
+				rest_t = 0.0
+				# A hop, not a slide: all four feet leave the ground for a moment.
+				vy = 3.1
+				grounded = false
+				air_time = 0.0
+				speed *= 0.5
+				if ev.has("on_dodge"):
+					ev.on_dodge.call(dodge_x, dodge_z)
 			elif Controls.pressed("interact"):
 				var it = nearest_interactable()
 				if it != null:
@@ -439,6 +495,12 @@ class Player:
 		if absf(strafe) > 0.01:
 			x += -fz * strafe * dt
 			z += fx * strafe * dt
+		if dodge_t > 0.0:
+			# Fast off the mark, easing out as the hooves come down.
+			var k := DODGE_SPEED * (0.45 + 0.75 * dodge_t / DODGE_TIME)
+			x += dodge_x * k * dt
+			z += dodge_z * k * dt
+			dodge_t = maxf(0.0, dodge_t - dt)
 
 		# The river pushes: a nudge at the knees, the full current once afloat.
 		current = Vector2.ZERO

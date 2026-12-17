@@ -1,29 +1,44 @@
 # All sound and music (autoload "Audio").
 #
 # Every sound is synthesised by tools/bake_audio.gd into res://audio/*.wav (hooves,
-# armour, whinnies, speech blips, ambience, and the lute-and-drum score one bar per
-# file). This script plays them: picks a variation, sets loudness and pitch, strings
-# the music bars together and keeps the mixer buses in step with the volume settings.
+# armour, whinnies, speech blips, ambience, and the ambient score as long loops).
+# This script plays them: picks a variation, sets loudness and pitch, fades the music
+# from one mood to the next and keeps the mixer buses in step with the volume settings.
 extends Node
 
 const DIR := "res://audio/"
 const SFX_VOICES := 28
-## Silence baked in front of every music bar (see BAR_LEAD in tools/bake_audio.gd).
-const BAR_LEAD := 0.05
-const BARS := {"calm": 8, "tense": 4, "triumph": 2}
-const BPM := {"calm": 92.0, "tense": 126.0, "triumph": 112.0}
+## The score. Each mood is a few long loops of different lengths played together, so
+## they drift against one another and the music never comes round the same way twice.
+## The number is how loud that loop plays, in dB.
+const MUSIC := {
+	"calm": {"music_calm_pad": -4.0, "music_calm_notes": -13.0, "music_calm_glow": -19.0},
+	"tense": {"music_tense_drone": -5.0, "music_tense_veil": -9.0},
+	"triumph": {"music_triumph_pad": -4.0, "music_triumph_bells": -12.0},
+}
+## Seconds for one mood to fade into another, for the music to fade to silence, and
+## for the very first music to come up when the game starts.
+## Samples before and after the loop in every music file: a copy of the loop's end in
+## front and of its start behind, so that it runs round without a click (see MUSIC_PAD
+## in tools/bake_audio.gd).
+const MUSIC_PAD := 5120
+const MUSIC_FADE := 3.0
+const MUSIC_FADE_OUT := 2.0
+const MUSIC_FADE_FIRST := 1.2
 
 var _streams := {}
 var _voices: Array[AudioStreamPlayer] = []
 var _next_voice := 0
 
-var _music: Array[AudioStreamPlayer] = []
-var _next_music := 0
+## mood -> the players of its loops, and each player's own loudness in dB.
+var _music := {}
+var _music_db := {}
+## mood -> how far that mood is faded in (0..1).
+var _music_level := {}
+var _music_fade := MUSIC_FADE
+var _music_clock := 0.0
+var _music_heard := false
 var _mood := "silent"
-var _bar := 0
-## Clock time (seconds) at which the next bar's downbeat should sound.
-var _next_bar_at := 0.0
-var _fades := {}
 
 var _wind: AudioStreamPlayer
 var _river: AudioStreamPlayer
@@ -46,14 +61,17 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_voices.append(p)
-	for i in 3:
-		var p := AudioStreamPlayer.new()
-		p.bus = &"Music"
-		add_child(p)
-		_music.append(p)
-	_wind = _loop_player("wind_loop")
-	_river = _loop_player("river_loop")
-	_rapids = _loop_player("rapids_loop")
+	for mood in MUSIC:
+		_music[mood] = []
+		_music_level[mood] = 0.0
+		for name in MUSIC[mood]:
+			var p := _loop_player(name, &"Music", MUSIC_PAD)
+			_music[mood].append(p)
+			_music_db[p] = float(MUSIC[mood][name])
+	_music_clock = _now()
+	_wind = _loop_player("wind_loop", &"Ambience")
+	_river = _loop_player("river_loop", &"Ambience")
+	_rapids = _loop_player("rapids_loop", &"Ambience")
 	apply_volumes()
 	Settings.on_change(apply_volumes)
 	# Something to hear from the first second: the calm theme plays under the title screen.
@@ -97,14 +115,16 @@ func _stream(name: String) -> AudioStream:
 	return _streams[name]
 
 
-func _loop_player(name: String) -> AudioStreamPlayer:
+## A silent player for a sound that runs round and round, from its end back to its
+## start (leaving out `pad` samples at each end of the file).
+func _loop_player(name: String, bus: StringName, pad := 0) -> AudioStreamPlayer:
 	var s: AudioStreamWAV = _stream(name).duplicate()
 	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	s.loop_begin = 0
-	s.loop_end = int(s.get_length() * s.mix_rate)
+	s.loop_begin = pad
+	s.loop_end = roundi(s.get_length() * s.mix_rate) - pad
 	var p := AudioStreamPlayer.new()
 	p.stream = s
-	p.bus = &"Ambience"
+	p.bus = bus
 	p.volume_db = -80.0
 	add_child(p)
 	return p
@@ -343,57 +363,56 @@ func tick_ambience(dt: float) -> void:
 
 # ------------------------------------------------------------------ music
 
-## mood: calm | tense | triumph | silent
+## mood: calm | tense | triumph | silent. The new mood fades in over a few seconds
+## while the old one fades out under it, so there is never a gap or a jolt.
 func set_mood(mood: String) -> void:
 	if _mood == mood:
 		return
 	_mood = mood
-	# Let whatever is ringing die away quickly, then start the new mood on a downbeat.
-	for p in _music:
-		if p.playing:
-			var tw := create_tween()
-			tw.tween_property(p, "volume_db", -60.0, 0.35)
-			tw.tween_callback(p.stop)
-			_fades[p] = tw
-	_next_bar_at = _now() + (0.4 if mood != "silent" else 0.0)
+	if mood == "silent":
+		_music_fade = MUSIC_FADE_OUT
+	elif _music_heard:
+		_music_fade = MUSIC_FADE
+	else:
+		_music_fade = MUSIC_FADE_FIRST
+		_music_heard = true
 
 
 func _now() -> float:
 	return Time.get_ticks_usec() / 1000000.0
 
 
-func _start_bar() -> void:
-	var bank: int = BARS[_mood]
-	var idx := (_bar * 3 + (1 if _bar % 4 == 2 else 0)) % bank
-	_bar += 1
-	# Every eighth bar in the calm score is a breath: just bass and drum.
-	var name := "music_%s_%d" % [_mood, idx]
-	if _mood == "calm" and _bar % 8 == 0:
-		name = "music_calm_breath"
-	# Find a player that is free (the previous bar may still be ringing out).
-	var p := _music[_next_music]
-	_next_music = (_next_music + 1) % _music.size()
-	if _fades.has(p):
-		_fades[p].kill()
-		_fades.erase(p)
-	p.stream = _stream(name)
-	p.volume_db = 0.0
-	# Bars are started a touch early and skipped forward by however late this frame
-	# is, so the beat stays exact even when the frame rate wobbles.
-	var late := clampf(_now() - (_next_bar_at - BAR_LEAD), 0.0, BAR_LEAD)
-	p.play(late)
-	_next_bar_at += 60.0 / BPM[_mood] * 4.0
+## Move every mood's loudness a step towards where it should be.
+func _fade_music() -> void:
+	# Timed by the clock on the wall, so a paused or slowed game fades the same.
+	var now := _now()
+	var step := clampf(now - _music_clock, 0.0, 0.1) / _music_fade
+	_music_clock = now
+	for mood in _music:
+		var want := 1.0 if mood == _mood else 0.0
+		var level: float = _music_level[mood]
+		if level == want:
+			continue
+		var was_silent := level <= 0.0
+		level = move_toward(level, want, step)
+		_music_level[mood] = level
+		# Equal-power curves: two moods crossing are together as loud as one alone.
+		var fade_db := linear_to_db(maxf(sin(level * PI * 0.5), 0.0001))
+		for p: AudioStreamPlayer in _music[mood]:
+			p.volume_db = fade_db + float(_music_db[p])
+			if level <= 0.0:
+				# Hold its place: the mood carries on from here when it comes back.
+				p.stream_paused = true
+			elif was_silent:
+				if p.stream_paused:
+					p.stream_paused = false
+				else:
+					p.play()
 
 
 func _process(dt: float) -> void:
 	_time += dt
-	if _mood != "silent":
-		var now := _now()
-		# After a long hitch, do not try to catch up on missed bars.
-		if now - _next_bar_at > 0.25:
-			_next_bar_at = now + BAR_LEAD
-		if now >= _next_bar_at - BAR_LEAD:
-			_start_bar()
+	_fade_music()
 	if _ambience_on:
 		var k := 1.0 - exp(-dt / 0.35)
 		# The wind breathes slowly on its own.

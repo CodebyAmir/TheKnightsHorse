@@ -37,6 +37,10 @@ class Chicken:
 	var just_scattered := false
 	## Callable(kind: 'squawk' | 'cluck', x, z) or null.
 	var on_sound = null
+	## Herded (scripts/game/herding.gd decides where it goes): it does not bolt from the
+	## horse or drift home by itself, and walks at `walk_speed`.
+	var tame := false
+	var walk_speed := 0.9
 
 	func _init(x_: float, z_: float, rng) -> void:
 		x = x_
@@ -79,7 +83,7 @@ class Chicken:
 		var dz: float = z - w.horse_z
 		var dist := M.hypot(dx, dz)
 
-		if state != "flee" and dist < 3.2 + absf(w.horse_speed) * 0.35:
+		if not tame and state != "flee" and dist < 3.2 + absf(w.horse_speed) * 0.35:
 			state = "flee"
 			state_t = 0.0
 			t = 1.6 + randf() * 1.2
@@ -97,11 +101,11 @@ class Chicken:
 				state = "walk"
 				t = 1.5
 		elif state == "walk":
-			speed = 0.9
+			speed = walk_speed
 			# Drift back toward the yard.
 			var hx := home_x - x
 			var hz := home_z - z
-			if M.hypot(hx, hz) > 7.0:
+			if not tame and M.hypot(hx, hz) > 7.0:
 				yaw = M.damp_angle(yaw, atan2(hx, hz), 2.0, dt)
 			if t <= 0.0:
 				state = "peck"
@@ -332,6 +336,8 @@ class Bandit:
 	## Where this bandit stands to bar the road: {x, z}.
 	var post
 	var windup_time := 0.9
+	## How long he stays bent over his club after a swing (longer after a miss: scripts/game/fight.gd).
+	var recover_time := 0.75
 	## Set for one frame when the club comes down.
 	var struck := false
 	## Set for one frame when he lands after being kicked.
@@ -489,7 +495,7 @@ class Bandit:
 			"recover":
 				HumanoidM.pose_strike(p)
 				p.lean = 0.35
-				if state_t > 0.75:
+				if state_t > recover_time:
 					cooldown = 0.9
 					set_state("block")
 			"stunned":

@@ -4,8 +4,10 @@
 #   left drag      look around; the horse carries on
 #   right drag     look around and the horse turns to face that way (see player.gd)
 #   wheel          zoom in and out
-#   turn keys      the view turns with the horse
-#   riding on      the view swings back behind the horse (Settings: cam_follow)
+#   riding on      the view swings round behind the horse (Settings: cam_follow)
+#
+# The movement keys are read against this camera (forward = away from it), so the
+# view never turns just because the horse did; it only follows, gently.
 #
 # Hills, water, walls and big rocks push the camera in toward the horse rather
 # than letting it sink into them. Also: a little shake on impacts, and scripted
@@ -28,6 +30,8 @@ const PIVOT_UP := 2.15
 const SENS := 0.0042
 ## Each wheel notch changes the distance by this factor.
 const ZOOM_STEP := 1.14
+## How keenly the view swings round behind a horse that is riding straight away from it.
+const FOLLOW := 2.4
 
 
 class FollowCam:
@@ -55,7 +59,6 @@ class FollowCam:
 	## The level's obstacles (CollisionWorld), so walls stop the camera. Optional.
 	var colliders = null
 
-	var _horse_yaw := 0.0
 	var _look_idle := 9.0
 
 	func _init(cam_: Camera3D, terrain_) -> void:
@@ -81,7 +84,6 @@ class FollowCam:
 	## stay as the player left them.
 	func snap_behind(x: float, y: float, z: float, yaw_: float) -> void:
 		yaw = yaw_
-		_horse_yaw = yaw_
 		_look_idle = 9.0
 		target = Vector3(x, y + PIVOT_UP, z)
 		dist = want_dist
@@ -160,17 +162,15 @@ class FollowCam:
 		time += dt
 		var v: Dictionary = Settings.values
 
-		# The view rides with the horse: when it turns (keys, reins, a bump), so does
-		# the camera. Not while the right button steers: then the horse follows the view.
-		var turned := M.angle_diff(_horse_yaw, horse_yaw)
-		_horse_yaw = horse_yaw
-		if not (playing and Controls.steering()):
-			yaw = wrapf(yaw + turned, -PI, PI)
-
-		# Riding on with the mouse at rest, the view swings back behind the horse.
+		# Riding on with the mouse at rest, the view swings round behind the horse:
+		# briskly when the horse is heading away from the camera, lazily when it cuts
+		# across the view, and barely at all when it comes straight at the camera. That
+		# is what lets "left" mean a steady curve to the left instead of a spin.
 		_look_idle += dt
-		if playing and v.cam_follow and _look_idle > 0.5 and speed > 1.2:
-			yaw = M.damp_angle(yaw, horse_yaw, 2.4, dt)
+		if playing and v.cam_follow and _look_idle > 0.5 and speed > 1.2 and not Controls.steering():
+			var across := M.angle_diff(yaw, horse_yaw)
+			var keen := maxf(0.15, 0.5 + 0.5 * cos(across))
+			yaw = M.damp_angle(yaw, horse_yaw, FOLLOW * keen, dt)
 
 		# The pivot sits on the rider; only height is eased, to take the steps out of rough ground.
 		target.x = x

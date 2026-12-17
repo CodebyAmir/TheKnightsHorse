@@ -9,6 +9,8 @@ extends RefCounted
 const B = preload("res://scripts/gfx/build.gd")
 const M = preload("res://scripts/core/mathx.gd")
 const HumanoidM = preload("res://scripts/actors/humanoid.gd")
+const RigM = preload("res://scripts/gfx/rig.gd")
+const KnightModel = preload("res://scripts/actors/knight_model.gd")
 
 const STEEL := 0xb7bcc8
 const STEEL_DARK := 0x8a909e
@@ -31,6 +33,17 @@ static func _world_pos(n: Node3D) -> Vector3:
 		xf = (p as Node3D).transform * xf
 		p = p.get_parent()
 	return xf.origin
+
+
+static var _mat: ShaderMaterial
+
+
+## The painted material his armour is drawn with (shaders/char.gdshader).
+static func material() -> ShaderMaterial:
+	if _mat == null:
+		_mat = ShaderMaterial.new()
+		_mat.shader = load("res://shaders/char.gdshader")
+	return _mat
 
 
 ## An eight-sided gem (three.js OctahedronGeometry, detail 0).
@@ -64,6 +77,11 @@ class Knight:
 	var stars: Node3D
 	var star_meshes: Array[Node3D] = []
 	var pieces: Array[Node3D] = []
+	var rig: RigM.Rig
+	var plume_rig: RigM.Rig
+	var cape_rig: RigM.Rig
+	## 0..1: how far the cape is laid back over the saddle (he is sat on a horse).
+	var drape := 0.0
 	var seat := M.Spring.new(230, 9)
 	var cape_spring := M.Spring.new(40, 6)
 	var plume_spring := M.Spring.new(70, 6)
@@ -89,117 +107,53 @@ class Knight:
 	## Whinny: he hurries.
 	var hurry := 0.0
 
+	const DRAPE := [0.18, 0.30, 0.75]
+
 	func _init() -> void:
 		root = h.root
-		var steel := B.mat(STEEL, {"metal": 0.75, "rough": 0.34})
-		var steel_dark := B.mat(STEEL_DARK, {"metal": 0.7, "rough": 0.4})
-		var cloth := B.mat(BURGUNDY)
-		var gold := B.mat(GOLD, {"metal": 0.65, "rough": 0.35})
-		var leather := B.mat(LEATHER)
-		var skin := B.mat(0xe8b996)
+		var mat := Self_.material()
 
-		# ---- torso: breastplate, tabard with the family crest, belt and skirt plates
-		var plate := B.cyl(0.25, 0.23, 0.5, steel, 0, 0.26, 0, 9)
-		plate.scale.z = 0.82
-		var belly := B.ball(0.235, steel, 0, 0.14, 0.03, 8, 6)
-		belly.scale = Vector3(1, 0.9, 0.9)
-		var gorget := B.cyl(0.13, 0.2, 0.1, steel_dark, 0, 0.53, 0, 8)
-		var tabard := B.box(0.3, 0.56, 0.03, cloth, 0, 0.19, 0.215)
-		var tabard_back := B.box(0.3, 0.5, 0.03, cloth, 0, 0.22, -0.2)
-		# Crest: a golden turnip. It is a noble vegetable.
-		var turnip := B.ball(0.06, gold, 0, 0.27, 0.235, 6, 5)
-		turnip.scale = Vector3(1, 1.15, 0.3)
-		var leaf := B.box(0.03, 0.08, 0.02, B.mat(0x6f9a4a), 0, 0.36, 0.235)
-		var belt := B.cyl(0.245, 0.245, 0.06, leather, 0, 0.03, 0, 9)
-		belt.scale.z = 0.84
-		var buckle := B.box(0.07, 0.07, 0.03, gold, 0, 0.03, 0.21)
-		B.add(h.torso, [plate, belly, gorget, tabard, tabard_back, turnip, leaf, belt, buckle])
-		for i in 6:
-			var a := (float(i) / 6.0) * PI * 2.0 + 0.52
-			var tasset := B.box(0.17, 0.2, 0.04, steel_dark, sin(a) * 0.22, -0.06, cos(a) * 0.18)
-			tasset.rotation.y = a
-			h.hips.add_child(tasset)
-		h.hips.add_child(B.box(0.34, 0.16, 0.24, steel_dark, 0, 0, 0))
-
-		# ---- head: a face he is proud of, under a helm he cannot see out of
-		h.head.add_child(B.ball(0.15, skin, 0, 0.13, 0, 8, 6))
-		var tash := B.mat(0xc9722f)
-		var tash_l := B.box(0.13, 0.045, 0.05, tash, 0.07, 0.07, 0.14)
-		tash_l.rotation.z = -0.35
-		var tash_r := B.box(0.13, 0.045, 0.05, tash, -0.07, 0.07, 0.14)
-		tash_r.rotation.z = 0.35
-		var eye_m := B.mat(0x2a211c)
-		B.add(h.head, [tash_l, tash_r, B.box(0.05, 0.06, 0.05, skin, 0, 0.115, 0.15),
-			B.ball(0.021, eye_m, 0.055, 0.165, 0.135, 4, 3), B.ball(0.021, eye_m, -0.055, 0.165, 0.135, 4, 3),
-			B.box(0.07, 0.022, 0.03, tash, 0.058, 0.205, 0.135), B.box(0.07, 0.022, 0.03, tash, -0.058, 0.205, 0.135)])
-
+		# ---- the joints the animation turns (the meshes hang on them, or follow them as bones)
 		helm = B.pivot(0, 0.13, 0, h.head)
-		var bucket := B.cyl(0.2, 0.19, 0.36, steel, 0, 0.02, 0, 10)
-		var top := B.cyl(0.12, 0.2, 0.07, steel, 0, 0.235, 0, 10)
-		var slit := B.box(0.27, 0.035, 0.05, B.mat(0x15120f), 0, 0.045, 0.165)
-		var ridge := B.box(0.035, 0.36, 0.04, gold, 0, 0.02, 0.19)
-		var brim := B.cyl(0.205, 0.205, 0.03, gold, 0, -0.15, 0, 10)
-		B.add(helm, [bucket, top, slit, ridge, brim])
-		for i in 3:
-			helm.add_child(B.ball(0.012, B.mat(0x15120f), 0.07 + i * 0.035, -0.06, 0.185 - i * 0.012, 4, 3))
-			helm.add_child(B.ball(0.012, B.mat(0x15120f), -0.07 - i * 0.035, -0.06, 0.185 - i * 0.012, 4, 3))
 		# Plume: far too large, and it wobbles.
 		var pp := B.pivot(0, 0.27, -0.02, helm)
-		var plume_m := B.mat(PLUME)
 		var plume_root := pp
 		for i in 4:
-			var seg := B.box(0.07 - i * 0.008, 0.16, 0.13 - i * 0.02, plume_m, 0, 0.08, -0.03)
-			pp.add_child(seg)
+			if i > 0:
+				pp = B.pivot(0, 0.15, -0.04, pp)
+			pp.rotation.x = -0.15
 			plume.append(pp)
-			pp = B.pivot(0, 0.15, -0.04, pp)
-
-		# ---- arms
-		var pauldron_l := B.ball(0.14, steel, 0, 0.02, 0, 7, 5)
-		pauldron_l.scale = Vector3(1.05, 0.85, 1.05)
-		var pauldron_r := B.ball(0.14, steel, 0, 0.02, 0, 7, 5)
-		pauldron_r.scale = Vector3(1.05, 0.85, 1.05)
-		B.add(h.shoulder_l, [pauldron_l, B.box(0.2, 0.03, 0.2, gold, 0.02, -0.07, 0)])
-		B.add(h.shoulder_r, [pauldron_r, B.box(0.2, 0.03, 0.2, gold, -0.02, -0.07, 0)])
-		for arm in [[h.shoulder_l, h.elbow_l, h.hand_l], [h.shoulder_r, h.elbow_r, h.hand_r]]:
-			arm[0].add_child(B.limb(0.075, 0.065, 0.3, steel_dark))
-			arm[1].add_child(B.ball(0.078, steel, 0, 0, 0, 6, 4))
-			arm[1].add_child(B.limb(0.066, 0.078, 0.3, steel))
-			arm[2].add_child(B.ball(0.066, leather, 0, -0.02, 0, 6, 4))
-		# Sword: longer than is sensible.
-		var sword := B.pivot(0, -0.03, 0, h.wrist_r)
-		var blade := B.box(0.055, 0.016, 0.92, B.mat(0xdfe4ee, {"metal": 0.85, "rough": 0.18}), 0, 0, 0.56)
-		var tip := B.box(0.04, 0.016, 0.07, B.mat(0xdfe4ee, {"metal": 0.85, "rough": 0.18}), 0, 0, 1.05)
-		var guard := B.box(0.24, 0.035, 0.045, gold, 0, 0, 0.09)
-		var grip := B.cyl(0.022, 0.022, 0.17, leather, 0, 0, 0, 6)
-		grip.rotation.x = PI / 2.0
-		var pommel := B.ball(0.035, gold, 0, 0, -0.1, 6, 4)
-		B.add(sword, [blade, tip, guard, grip, pommel])
-		# Shield strapped to the left upper arm, where it can't hide his face.
-		var shield := B.pivot(0.1, -0.2, 0.01, h.shoulder_l)
-		B.add(shield, [B.box(0.035, 0.46, 0.36, cloth, 0, 0, 0), B.box(0.04, 0.05, 0.38, gold, 0, 0.215, 0), B.box(0.04, 0.4, 0.03, gold, 0, 0, 0.175),
-			B.box(0.04, 0.4, 0.03, gold, 0, 0, -0.175), B.box(0.04, 0.05, 0.38, gold, 0, -0.215, 0)])
-		var sh_turnip := B.ball(0.085, gold, 0.02, -0.01, 0, 6, 5)
-		sh_turnip.scale = Vector3(0.3, 1.15, 1)
-		B.add(shield, [sh_turnip, B.box(0.03, 0.09, 0.035, B.mat(0x6f9a4a), 0.02, 0.12, 0)])
-
-		# ---- legs
-		for lg in [[h.leg_l, h.knee_l], [h.leg_r, h.knee_r]]:
-			lg[0].add_child(B.limb(0.105, 0.085, 0.46, steel_dark))
-			lg[1].add_child(B.ball(0.095, steel, 0, 0, 0.02, 6, 4))
-			lg[1].add_child(B.limb(0.08, 0.068, 0.42, steel))
-			lg[1].add_child(B.box(0.12, 0.1, 0.27, steel_dark, 0, -0.43, 0.06))
-			lg[1].add_child(B.box(0.1, 0.06, 0.08, gold, 0, -0.44, 0.2))
-
-		# ---- cape: three panels on springs
+		# Cape: three lengths on springs.
 		var cp := B.pivot(0, 0.5, -0.19, h.torso)
 		var cape_root := cp
 		for i in 3:
-			var w := 0.46 + i * 0.07
-			cp.add_child(B.box(w, 0.3, 0.025, cloth, 0, -0.15, 0))
-			if i == 2:
-				cp.add_child(B.box(w, 0.035, 0.03, gold, 0, -0.29, 0))
+			if i > 0:
+				cp = B.pivot(0, -0.3, 0, cp)
 			cape.append(cp)
-			cp = B.pivot(0, -0.3, 0, cp)
+
+		# ---- the man in his armour: one skinned mesh on a skeleton that mirrors the joints
+		var meshes: Dictionary = KnightModel.meshes_for(self)
+		rig = RigM.Rig.new(root)
+		for b: Array in KnightModel.BONES:
+			rig.bone(b[0], h.get(b[0]), b[1])
+		rig.attach(meshes.get("body"), mat)
+
+		# ---- the pieces that can be knocked off him, each on its own joint
+		_hang(meshes.get("helm"), helm, mat)
+		var pauldron_l := _hang(meshes.get("pauldron_l"), h.shoulder_l, mat)
+		var pauldron_r := _hang(meshes.get("pauldron_r"), h.shoulder_r, mat)
+		# Shield strapped to the left upper arm, where it can't hide his face.
+		var shield := _hang(meshes.get("shield"), h.shoulder_l, mat, Vector3(0.1, -0.2, 0.01))
+		plume_rig = RigM.Rig.new(plume_root)
+		plume_rig.bone("p0", plume_root)
+		for i in range(1, 4):
+			plume_rig.bone("p%d" % i, plume[i], "p%d" % (i - 1))
+		plume_rig.attach(meshes.get("plume"), mat)
+		cape_rig = RigM.Rig.new(cape_root)
+		cape_rig.bone("c0", cape_root)
+		for i in range(1, 3):
+			cape_rig.bone("c%d" % i, cape[i], "c%d" % (i - 1))
+		cape_rig.attach(meshes.get("cape"), mat)
 
 		# ---- stars that circle his head when he has been knocked silly
 		stars = B.pivot(0, 0.52, 0, h.head)
@@ -215,6 +169,20 @@ class Knight:
 		# Armour comes off in this order as he takes knocks.
 		pieces = [shield, pauldron_l, pauldron_r, plume_root, cape_root]
 		h.snap = 11.0
+
+	func _hang(mesh: Mesh, parent: Node3D, mat: Material, at := Vector3.ZERO) -> MeshInstance3D:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.position = at
+		parent.add_child(mi)
+		return mi
+
+	## Bring the skinned meshes up to date with the joints.
+	func sync_skin() -> void:
+		rig.sync()
+		plume_rig.sync()
+		cape_rig.sync()
 
 	## World position of the rein hand. (The original filled an output vector; this returns it.)
 	func rein_hand(_out = null) -> Vector3:
@@ -286,6 +254,7 @@ class Knight:
 		seat.v = 0.0
 		pose_ride(h.target, 0.0, 0.0)
 		h.snap_pose()
+		sync_skin()
 
 	func mounted() -> bool:
 		return state == "riding"
@@ -410,12 +379,16 @@ class Knight:
 		elif state == "returning":
 			airflow = 4.0
 		var flap := cape_spring.update(clampf(airflow * 0.085, 0.0, 1.25) + sin(t * 9.0) * 0.04 * M.clamp01(airflow / 5.0) + seat.x * 3.0, dt)
+		# In the saddle the cape lies back over the cantle and the bedroll instead of hanging through them.
+		drape = M.damp(drape, 1.0 if state == "riding" else 0.0, 6.0, dt)
 		for i in cape.size():
-			cape[i].rotation.x = (0.12 if i == 0 else 0.05) + flap * (0.55 if i == 0 else 0.3) + sin(t * 2.0 + i) * 0.03 - h.pose.lean * (0.7 if i == 0 else 0.0)
+			cape[i].rotation.x = (0.12 if i == 0 else 0.05) + flap * (0.55 if i == 0 else 0.3) + sin(t * 2.0 + i) * 0.03 - h.pose.lean * (0.7 if i == 0 else 0.0) \
+				+ drape * DRAPE[i]
 		var wob := plume_spring.update(clampf(airflow * 0.05, 0.0, 0.6) + seat.v * 0.25 + h.pose.nod * 0.6, dt)
 		for i in plume.size():
 			plume[i].rotation.x = -0.15 - wob * (0.25 + i * 0.12)
 			plume[i].rotation.z = sin(t * 3.0 + i * 0.8) * 0.05
+		sync_skin()
 
 	func ground_him(world) -> void:
 		root.position.y = world.terrain.height(root.position.x, root.position.z)
@@ -532,10 +505,11 @@ class Knight:
 				p.twist = sin(t * 0.55) * 0.12
 
 
-## The reins: two sagging lines from the bit to his hand.
+## The reins: two sagging leather straps from the bit to his hand.
 class Reins:
 	const Self_ = preload("res://scripts/actors/knight.gd")
-	const N := 8
+	const N := 10
+	const HALF_W := 0.011
 
 	## The node the game adds to the scene. Its points are world positions, so it ignores
 	## whatever transform its parent has.
@@ -545,8 +519,9 @@ class Reins:
 
 	func _init() -> void:
 		_mat = StandardMaterial3D.new()
-		_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_mat.albedo_color = B.col(0x3d2715)
+		_mat.albedo_color = B.col(0x4a2c18)
+		_mat.roughness = 0.8
+		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		line = MeshInstance3D.new()
 		line.mesh = _im
 		line.top_level = true
@@ -561,7 +536,7 @@ class Reins:
 			return
 		var hand: Vector3 = knight.rein_hand()
 		_im.clear_surfaces()
-		_im.surface_begin(Mesh.PRIMITIVE_LINES, _mat)
+		_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES, _mat)
 		_strand(Self_._world_pos(horse.bit_l), hand)
 		_strand(Self_._world_pos(horse.bit_r), hand)
 		_im.surface_end()
@@ -569,11 +544,18 @@ class Reins:
 	func _strand(bit: Vector3, hand: Vector3) -> void:
 		var dist := bit.distance_to(hand)
 		var sag := clampf(1.25 - dist, 0.04, 0.3)
+		var along := hand - bit
+		var side := along.cross(Vector3.UP)
+		side = side.normalized() * HALF_W if side.length_squared() > 1e-8 else Vector3(HALF_W, 0, 0)
 		var prev := bit
 		for i in range(1, N + 1):
 			var u := float(i) / N
 			var pt := bit.lerp(hand, u)
 			pt.y -= sin(u * PI) * sag
-			_im.surface_add_vertex(prev)
-			_im.surface_add_vertex(pt)
+			var nrm := side.cross(pt - prev).normalized()
+			if nrm.y < 0.0:
+				nrm = -nrm
+			for q: Vector3 in [prev - side, prev + side, pt + side, prev - side, pt + side, pt - side]:
+				_im.surface_set_normal(nrm)
+				_im.surface_add_vertex(q)
 			prev = pt

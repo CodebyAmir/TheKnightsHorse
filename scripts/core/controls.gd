@@ -18,16 +18,17 @@ extends Node
 const SettingsScript = preload("res://scripts/core/settings.gd")
 
 # Gamepad layout (fixed, as in the original): A jump, B whinny, X kick, Y eat,
-# LB buck, LT walk, RT gallop, Start pause.
+# LB buck, RB dodge, LT walk, RT gallop, Start pause.
 const PAD_BUTTON := {
 	"jump": JOY_BUTTON_A, "whinny": JOY_BUTTON_B, "kick": JOY_BUTTON_X, "interact": JOY_BUTTON_Y,
 	"buck": JOY_BUTTON_LEFT_SHOULDER, "pause": JOY_BUTTON_START, "autorun": JOY_BUTTON_LEFT_STICK,
+	"dodge": JOY_BUTTON_RIGHT_SHOULDER,
 }
 ## The triggers are axes in Godot; they count as pressed past 0.45, like the original.
 const PAD_TRIGGER := {"walk": JOY_AXIS_TRIGGER_LEFT, "gallop": JOY_AXIS_TRIGGER_RIGHT}
 const PAD_LABEL := {
 	"jump": "A", "whinny": "B", "kick": "X", "interact": "Y", "buck": "LB", "walk": "LT", "gallop": "RT", "pause": "Start",
-	"autorun": "L3",
+	"autorun": "L3", "dodge": "RB",
 	"forward": "L-stick", "back": "L-stick", "left": "L-stick", "right": "L-stick",
 }
 ## The left and right buttons belong to the camera; only the middle one can be bound.

@@ -1,45 +1,48 @@
 # Synthesises every sound in the game and writes it to res://audio/*.wav.
-# Nothing is recorded: hooves, armour, whinnies, speech blips, ambience and the little
-# lute-and-drum score are all built here from oscillators and filtered noise.
+# Nothing is recorded: hooves, armour, whinnies, speech blips and ambience are built
+# here from oscillators and filtered noise, and so is the score: slow ambient music,
+# soft pads and a few long quiet notes, baked as long stereo loops (see "music" below).
 #
 # Run after changing a sound (then re-import so Godot picks the files up):
 #   godot --headless --path . --script res://tools/bake_audio.gd
 #   godot --headless --path . --import
+# The music takes most of the time. Add `-- --skip-music` to leave it as it is while
+# working on a sound, or `-- --only-music` to bake nothing else. test/music_test.tscn
+# measures the result (levels, loop seams, spectrum, movement, mood changes).
 extends SceneTree
 
 const RATE := 44100
 const OUT_DIR := "res://audio/"
 
-# D dorian, as semitone offsets from D.
-const SCALE := [0, 2, 3, 5, 7, 9, 10]
-const N = null
-const CALM := [
-	{"notes": [0, N, 2, 3, 4, N, 3, 2], "bass": 0},
-	{"notes": [4, N, 4, 5, 4, 3, 2, N], "bass": 0},
-	{"notes": [0, 2, 3, N, 4, 3, 2, 0], "bass": 0},
-	{"notes": [7, N, 6, 4, 5, N, 4, N], "bass": -1},
-	{"notes": [4, 5, 6, 7, 6, N, 4, N], "bass": 3},
-	{"notes": [2, N, 0, N, -1, N, 0, N], "bass": 0},
-	{"notes": [0, N, N, 4, N, N, 2, N], "bass": 0},
-	{"notes": [3, 4, 3, 2, 0, N, N, N], "bass": -1},
-]
-const TENSE := [
-	{"notes": [0, 0, 2, 0, 3, 0, 2, 0], "bass": 0},
-	{"notes": [4, 4, 3, 4, 6, 4, 3, 2], "bass": 0},
-	{"notes": [0, 0, 2, 0, 3, 0, 4, 6], "bass": -1},
-	{"notes": [7, 6, 4, 6, 4, 3, 2, 0], "bass": 0},
-]
-const TRIUMPH := [
-	{"notes": [0, 2, 4, N, 7, N, 4, 7], "bass": 0},
-	{"notes": [9, N, 7, 4, 7, N, N, N], "bass": 3},
-]
-## Silence before the downbeat of every baked bar, so the game can start a bar a
-## little early and line it up exactly.
-const BAR_LEAD := 0.05
+## The music is dark and soft, with next to nothing above 4 kHz, so half the sample
+## rate holds all of it and the files are half the size.
+const MUSIC_RATE := 22050
+## Samples in one cycle of a pad's wavetable.
+const TAB := 2048
+## Every music file holds its loop with this many samples in front of it (a copy of
+## the loop's end) and as many after it (a copy of its start), and the game loops
+## between the two (MUSIC_PAD in scripts/core/audio.gd). Without them every loop
+## clicked each time round, as test/music_test.tscn showed: Godot plays a 22 kHz sound
+## by smoothing between its samples, and at a loop point it reaches for the samples
+## just outside the loop instead of the ones at its other end; and the first samples
+## of a compressed (QOA) file come out slightly wrong, because the decoder has nothing
+## behind them to go on. One QOA frame each side.
+const MUSIC_PAD := 5120
+## How many random numbers the old lute-and-drum score drew from `rng` (3 for each of
+## its 114 plucked notes, 4410 for each of its 24 tambourine hits). The music has its
+## own dice now; `rng` skips this many where the score used to be baked, so the water
+## sounds that follow come out exactly as they always have.
+const OLD_SCORE_DRAWS := 114 * 3 + 24 * 4410
 
 var buf := PackedFloat32Array()
 var rng := RandomNumberGenerator.new()
 var report: Array[String] = []
+
+## The music's own dice, left and right channel, and loop length in samples.
+var mrng := RandomNumberGenerator.new()
+var m_l := PackedFloat32Array()
+var m_r := PackedFloat32Array()
+var m_n := 0
 
 
 func _init() -> void:
@@ -288,22 +291,23 @@ func _save(name: String, peak: float, trim := true) -> void:
 	report.append("%-18s %5.2f s  peak %6.1f dB  rms %6.1f dB%s" % [name, float(buf.size()) / RATE, linear_to_db(maxf(pk, 0.00001)), linear_to_db(maxf(rms, 0.00001)), "" if err == OK else "  SAVE ERROR %d" % err])
 
 
-func _degree_freq(deg: int, octave: int = 0) -> float:
-	var idx := posmod(deg, SCALE.size())
-	var oct := int(floor(float(deg) / SCALE.size())) + octave
-	return 293.66 * pow(2.0, (SCALE[idx] + oct * 12) / 12.0)
-
-
 # ------------------------------------------------------------------ the sounds
 
 func _bake_all() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.has("--only-music"):
+		_bake_music()
+		return
 	_bake_horse()
 	_bake_world()
 	_bake_feedback()
 	_bake_voices()
 	_bake_ambience()
-	_bake_music()
+	for i in OLD_SCORE_DRAWS:
+		rng.randf()
 	_bake_water()
+	if not args.has("--skip-music"):
+		_bake_music()
 
 
 func _bake_horse() -> void:
@@ -581,63 +585,6 @@ func _bake_ambience() -> void:
 		_save("bird_%d" % v, 0.25)
 
 
-func _bar(mood: String, phrase: Dictionary, breath: bool) -> void:
-	var bpm := 126.0 if mood == "tense" else (112.0 if mood == "triumph" else 92.0)
-	var eighth := 60.0 / bpm / 2.0
-	_begin()
-	_need(int((BAR_LEAD + eighth * 8.0) * RATE))
-	for s in 8:
-		var delay := BAR_LEAD + s * eighth
-		var swing := eighth * 0.12 if (s % 2 == 1 and mood == "calm") else 0.0
-		var note = phrase.notes[s]
-		if note != null and not breath:
-			var accent := 1.0 if (s == 0 or s == 4) else 0.72
-			pluck(_degree_freq(note), 0.16 * accent, delay + swing, 0.6 if mood == "tense" else 1.1)
-		if s == 0:
-			pluck(_degree_freq(phrase.bass, -2), 0.2, delay, 1.6)
-		if s == 4:
-			pluck(_degree_freq(phrase.bass + 4, -2), 0.13, delay, 1.4)
-		# Frame drum.
-		if s == 0 or s == 3 or (mood != "calm" and s == 6):
-			tone({"f0": 118.0, "f1": 62.0, "dur": 0.2, "gain": 0.2 if s == 0 else 0.12, "delay": delay})
-		# Tambourine when things heat up.
-		if mood != "calm" and s % 2 == 1:
-			noise(0.05, {"type": "highpass", "freq": 6000.0, "gain": 0.05, "delay": delay})
-
-
-func _bake_music() -> void:
-	# Bake every bar first, then scale them all by the same amount so the score keeps its balance.
-	var bars := {}
-	for i in CALM.size():
-		_bar("calm", CALM[i], false)
-		bars["music_calm_%d" % i] = buf
-	# Every eighth bar of the calm score is a breath: just bass and drum.
-	_bar("calm", CALM[5], true)
-	bars["music_calm_breath"] = buf
-	for i in TENSE.size():
-		_bar("tense", TENSE[i], false)
-		bars["music_tense_%d" % i] = buf
-	for i in TRIUMPH.size():
-		_bar("triumph", TRIUMPH[i], false)
-		bars["music_triumph_%d" % i] = buf
-	var top := 0.0
-	for k in bars:
-		buf = bars[k]
-		top = maxf(top, _peak())
-	# Push the level up and round off the loudest peaks (a gentle tape-like squash),
-	# so the music has body without the drum hits clipping.
-	var gain := 1.7 / top
-	for k in bars:
-		buf = bars[k]
-		for i in buf.size():
-			buf[i] = tanh(buf[i] * gain)
-		# Keep the full ringing tail; only the level is fixed here.
-		var fade := int(0.01 * RATE)
-		for i in fade:
-			buf[buf.size() - 1 - i] *= float(i) / fade
-		_save(k, 0.0, false)
-
-
 # ------------------------------------------------------------------ water
 
 ## Noise through one filter, `n` samples long, that runs from its end back into its
@@ -775,3 +722,476 @@ func _bake_water() -> void:
 	_bubble(0.13, 900.0, 1.4, 0.035, 0.07)
 	noise(0.12, {"type": "highpass", "freq": 2500.0, "gain": 0.05, "decay": 0.12})
 	_save("plop", 0.35)
+
+
+# ------------------------------------------------------------------ music
+#
+# Ambient, and meant to stay out of the way: no drums, no tune to follow, nothing
+# bright. Each mood is two or three stereo loops of different lengths that the game
+# plays together (scripts/core/audio.gd), so the layers drift against each other and
+# the whole never comes round the same way twice:
+#   calm     D major, a chord every 16 s     pad 80 s, soft notes 61 s, high glow 37 s
+#   tense    D with a flat second above it   drone 40 s (swelling 48 times a minute), veil 29 s
+#   triumph  D major, a chord every 12 s     pad 48 s, rising bells 31 s
+# The layers of a mood only use notes that sound well over every one of its chords, so
+# it does not matter where they meet. Every note is added "round the corner" (what runs
+# off the end of a loop carries on at its start) and the filter and reverb are run in
+# over the loop's own tail first, so a loop meets itself without a seam.
+# Pitches are in semitones above the D over middle C.
+
+func _hz(semi: float) -> float:
+	return 293.665 * pow(2.0, semi / 12.0)
+
+
+func _m_begin(seconds: float) -> void:
+	m_n = int(round(seconds * MUSIC_RATE))
+	m_l = PackedFloat32Array()
+	m_l.resize(m_n)
+	m_l.fill(0.0)
+	m_r = PackedFloat32Array()
+	m_r.resize(m_n)
+	m_r.fill(0.0)
+
+
+## One cycle of a soft tone built from a few harmonics (`amps`: how strong each is).
+## There is no sawtooth edge in it, so it cannot buzz.
+func _wavetable(amps: Array) -> PackedFloat32Array:
+	var tab := PackedFloat32Array()
+	tab.resize(TAB + 1)
+	var sum := 0.0
+	for i in TAB:
+		var v := 0.0
+		for h in amps.size():
+			v += amps[h] * sin(TAU * (h + 1) * i / TAB + 0.7 * h * h)
+		tab[i] = v
+		sum += v * v
+	var k := 0.7071 / sqrt(sum / TAB)
+	for i in TAB:
+		tab[i] *= k
+	tab[TAB] = tab[0]
+	return tab
+
+
+## One long pad note: the same tone twice, `cents` flat on the left and as much sharp
+## on the right, so it beats slowly from side to side. It rises and falls over `fade`
+## seconds and swells a little on its own while it holds.
+func _pad_note(tab: PackedFloat32Array, freq: float, at: float, dur: float, fade: float, gain: float, pan: float, cents: float) -> void:
+	var l := m_l
+	var r := m_r
+	var loop := m_n
+	var n := int(dur * MUSIC_RATE)
+	var nf := maxi(64, int(minf(fade, dur * 0.5) * MUSIC_RATE))
+	var size := float(TAB)
+	var da := freq * pow(2.0, -cents / 1200.0) * size / MUSIC_RATE
+	var db := freq * pow(2.0, cents / 1200.0) * size / MUSIC_RATE
+	var pa := mrng.randf() * size
+	var pb := mrng.randf() * size
+	var ua := (clampf(pan - 0.45, -1.0, 1.0) + 1.0) * PI / 4.0
+	var ub := (clampf(pan + 0.45, -1.0, 1.0) + 1.0) * PI / 4.0
+	var la := cos(ua)
+	var ra := sin(ua)
+	var lb := cos(ub)
+	var rb := sin(ub)
+	var swell_rate := 0.06 + 0.1 * mrng.randf()
+	var swell_phase := mrng.randf() * TAU
+	var e := 0.0
+	var de := 0.0
+	var k := posmod(int(round(at * MUSIC_RATE)), loop)
+	for i in n:
+		if (i & 63) == 0:
+			# The loudness is worked out 64 samples ahead and glides there.
+			var j := i + 64
+			var target := gain * (1.0 + 0.16 * sin(TAU * swell_rate * j / MUSIC_RATE + swell_phase))
+			if j < nf:
+				target *= 0.5 - 0.5 * cos(PI * j / nf)
+			elif j > n - nf:
+				target *= 0.5 - 0.5 * cos(PI * maxf(0.0, n - j) / nf)
+			de = (target - e) / 64.0
+		e += de
+		pa += da
+		if pa >= size:
+			pa -= size
+		var ia := int(pa)
+		var va := tab[ia]
+		va += (tab[ia + 1] - va) * (pa - ia)
+		pb += db
+		if pb >= size:
+			pb -= size
+		var ib := int(pb)
+		var vb := tab[ib]
+		vb += (tab[ib + 1] - vb) * (pb - ib)
+		l[k] += e * (va * la + vb * lb)
+		r[k] += e * (va * ra + vb * rb)
+		k += 1
+		if k == loop:
+			k = 0
+
+
+## One soft struck note with a long tail, somewhere between a felt piano and a small
+## bell: the fundamental twice, a hair apart and leaning to either side, and two
+## quieter overtones that die away sooner. The start is rounded off, so it does not
+## click or knock. `decay` is the time it takes to fade to nothing.
+func _soft_note(freq: float, at: float, gain: float, pan: float, decay: float, bright: float) -> void:
+	var l := m_l
+	var r := m_r
+	var loop := m_n
+	var n := int(decay * 1.2 * MUSIC_RATE)
+	var na := int((0.014 + 2.2 / freq) * MUSIC_RATE)
+	var nt := n / 5
+	var w := TAU * freq / MUSIC_RATE
+	var wa := w * 0.9991
+	var wb := w * 1.0009
+	var w2 := w * 2.002
+	var w3 := w * 3.007
+	var k1 := pow(0.001, 1.0 / (decay * MUSIC_RATE))
+	var k2 := pow(0.001, 1.0 / (decay * 0.5 * MUSIC_RATE))
+	var k3 := pow(0.001, 1.0 / (decay * 0.3 * MUSIC_RATE))
+	var e1 := gain
+	var e2 := gain * 0.2 * bright
+	var e3 := gain * 0.06 * bright
+	var u := (clampf(pan, -1.0, 1.0) + 1.0) * PI / 4.0
+	var pl := cos(u) * 1.4142
+	var pr := sin(u) * 1.4142
+	var k := posmod(int(round(at * MUSIC_RATE)), loop)
+	for i in n:
+		var shape := 1.0
+		if i < na:
+			shape = 0.5 - 0.5 * cos(PI * i / na)
+		elif i > n - nt:
+			shape = 0.5 - 0.5 * cos(PI * (n - i) / nt)
+		var a := sin(wa * i) * e1
+		var b := sin(wb * i) * e1
+		var o := sin(w2 * i) * e2 + sin(w3 * i) * e3
+		l[k] += shape * (0.75 * a + 0.25 * b + o) * pl
+		r[k] += shape * (0.25 * a + 0.75 * b + o) * pr
+		e1 *= k1
+		e2 *= k2
+		e3 *= k3
+		k += 1
+		if k == loop:
+			k = 0
+
+
+## Slow chords, `slot` seconds each, melting into one another over about `fade`
+## seconds; the voices of a chord come in at slightly different moments. Low notes
+## (below the F under middle C) use the `low` tone and sit in the middle.
+func _m_chords(chords: Array, slot: float, fade: float, low: PackedFloat32Array, high: PackedFloat32Array, low_gain: float, high_gain: float) -> void:
+	for c in chords.size():
+		# A chord of many notes is no louder than a chord of few.
+		var even := sqrt(5.0 / chords[c].size())
+		for semi in chords[c]:
+			var f := fade * (0.85 + 0.3 * mrng.randf())
+			var at := c * slot - fade * 0.5 + (mrng.randf() - 0.5) * fade * 0.4
+			if semi < -9:
+				_pad_note(low, _hz(semi), at, slot + fade, f, low_gain * even, (mrng.randf() - 0.5) * 0.3, 3.0)
+			else:
+				_pad_note(high, _hz(semi), at, slot + fade, f, high_gain * even * (0.7 + 0.3 * mrng.randf()), (mrng.randf() - 0.5) * 1.1, 5.0 + 3.0 * mrng.randf())
+
+
+## A handful of soft notes. score: [seconds, semitone, loudness]. Each one comes back
+## twice, quieter, duller and on the other side, `echo` seconds apart (0 = no echo).
+func _m_notes(score: Array, decay: float, bright: float, echo: float) -> void:
+	for s in score:
+		var pan := (mrng.randf() - 0.5) * 1.2
+		_soft_note(_hz(s[1]), s[0], s[2], pan, decay, bright)
+		if echo > 0.0:
+			_soft_note(_hz(s[1]), s[0] + echo, s[2] * 0.36, -pan, decay * 0.9, bright * 0.6)
+			_soft_note(_hz(s[1]), s[0] + echo * 2.0, s[2] * 0.14, pan * 0.5, decay * 0.8, bright * 0.4)
+
+
+## A gentle lowpass over the whole loop whose cutoff wanders between `lo` and `hi` Hz,
+## opening and closing `c1` and `c2` times per loop (whole numbers, so it loops too).
+func _m_sweep(lo: float, hi: float, c1: int, c2: int) -> void:
+	var l := m_l
+	var r := m_r
+	var n := m_n
+	var ph1 := mrng.randf() * TAU
+	var ph2 := mrng.randf() * TAU
+	var ratio := hi / lo
+	var k := 0.0
+	var a1 := 0.0
+	var a2 := 0.0
+	var b1 := 0.0
+	var b2 := 0.0
+	for i in range(-8192, n):
+		var j := i if i >= 0 else i + n
+		if (j & 63) == 0 or k == 0.0:
+			var u := float(j) / n
+			var s := 0.5 + 0.33 * sin(TAU * c1 * u + ph1) + 0.17 * sin(TAU * c2 * u + ph2)
+			k = 1.0 - exp(-TAU * lo * pow(ratio, s) / MUSIC_RATE)
+		a1 += (l[j] - a1) * k
+		a2 += (a1 - a2) * k
+		b1 += (r[j] - b1) * k
+		b2 += (b1 - b2) * k
+		if i >= 0:
+			l[j] = a2
+			r[j] = b2
+
+
+## Make the whole loop swell and sink `per_minute` times a minute (rounded to a whole
+## number of swells per loop): a slow pulse with no beat in it.
+func _m_throb(per_minute: float, depth: float) -> void:
+	var cycles := roundf(per_minute / 60.0 * m_n / MUSIC_RATE)
+	for i in m_n:
+		var p := 0.5 + 0.5 * cos(TAU * cycles * i / m_n)
+		var g := 1.0 - depth + depth * p * p
+		m_l[i] *= g
+		m_r[i] *= g
+
+
+## Reverb: eight delay lines feeding back into one another (so the echoes multiply
+## until they are a smooth tail), each losing its top a little on every pass, which
+## keeps the tail warm. `rt` = seconds for the tail to die away, `wet` = how loud the
+## tail is beside the dry sound, `damp` = Hz above which it dies sooner.
+func _m_reverb(wet: float, rt: float, damp: float) -> void:
+	var l := m_l
+	var r := m_r
+	var n := m_n
+	var n0 := 661
+	var n1 := 829
+	var n2 := 997
+	var n3 := 1163
+	var n4 := 1327
+	var n5 := 1489
+	var n6 := 1657
+	var n7 := 1831
+	var d0 := PackedFloat32Array()
+	var d1 := PackedFloat32Array()
+	var d2 := PackedFloat32Array()
+	var d3 := PackedFloat32Array()
+	var d4 := PackedFloat32Array()
+	var d5 := PackedFloat32Array()
+	var d6 := PackedFloat32Array()
+	var d7 := PackedFloat32Array()
+	var lines := [[d0, n0], [d1, n1], [d2, n2], [d3, n3], [d4, n4], [d5, n5], [d6, n6], [d7, n7]]
+	for line in lines:
+		line[0].resize(line[1])
+		line[0].fill(0.0)
+	var per := -3.0 / (rt * MUSIC_RATE)
+	var g0 := pow(10.0, per * n0)
+	var g1 := pow(10.0, per * n1)
+	var g2 := pow(10.0, per * n2)
+	var g3 := pow(10.0, per * n3)
+	var g4 := pow(10.0, per * n4)
+	var g5 := pow(10.0, per * n5)
+	var g6 := pow(10.0, per * n6)
+	var g7 := pow(10.0, per * n7)
+	var dk := 1.0 - exp(-TAU * damp / MUSIC_RATE)
+	var h := 1.0 / sqrt(8.0)
+	# Scaled so that `wet` is the loudness of the tail beside a steady dry sound.
+	var gm := pow(10.0, per * 1244.0)
+	var wk := wet * sqrt((1.0 - gm * gm) / 4.0)
+	var p0 := 0
+	var p1 := 0
+	var p2 := 0
+	var p3 := 0
+	var p4 := 0
+	var p5 := 0
+	var p6 := 0
+	var p7 := 0
+	var s0 := 0.0
+	var s1 := 0.0
+	var s2 := 0.0
+	var s3 := 0.0
+	var s4 := 0.0
+	var s5 := 0.0
+	var s6 := 0.0
+	var s7 := 0.0
+	# Run in over the end of the loop first, so the tail of the end is already ringing
+	# when the loop starts.
+	var lead := mini(n, int(rt * 1.6 * MUSIC_RATE))
+	for i in range(-lead, n):
+		var j := i if i >= 0 else i + n
+		var xl := l[j]
+		var xr := r[j]
+		var a0 := d0[p0]
+		var a1 := d1[p1]
+		var a2 := d2[p2]
+		var a3 := d3[p3]
+		var a4 := d4[p4]
+		var a5 := d5[p5]
+		var a6 := d6[p6]
+		var a7 := d7[p7]
+		if i >= 0:
+			l[j] = xl + (a0 - a2 + a4 - a6) * wk
+			r[j] = xr + (a1 - a3 + a5 - a7) * wk
+		s0 += (a0 * g0 - s0) * dk
+		s1 += (a1 * g1 - s1) * dk
+		s2 += (a2 * g2 - s2) * dk
+		s3 += (a3 * g3 - s3) * dk
+		s4 += (a4 * g4 - s4) * dk
+		s5 += (a5 * g5 - s5) * dk
+		s6 += (a6 * g6 - s6) * dk
+		s7 += (a7 * g7 - s7) * dk
+		var b0 := s0 + s1
+		var b1 := s0 - s1
+		var b2 := s2 + s3
+		var b3 := s2 - s3
+		var b4 := s4 + s5
+		var b5 := s4 - s5
+		var b6 := s6 + s7
+		var b7 := s6 - s7
+		var c0 := b0 + b2
+		var c1 := b1 + b3
+		var c2 := b0 - b2
+		var c3 := b1 - b3
+		var c4 := b4 + b6
+		var c5 := b5 + b7
+		var c6 := b4 - b6
+		var c7 := b5 - b7
+		d0[p0] = xl + (c0 + c4) * h
+		d1[p1] = xr + (c1 + c5) * h
+		d2[p2] = xl + (c2 + c6) * h
+		d3[p3] = xr + (c3 + c7) * h
+		d4[p4] = xl + (c0 - c4) * h
+		d5[p5] = xr + (c1 - c5) * h
+		d6[p6] = xl + (c2 - c6) * h
+		d7[p7] = xr + (c3 - c7) * h
+		p0 += 1
+		if p0 == n0:
+			p0 = 0
+		p1 += 1
+		if p1 == n1:
+			p1 = 0
+		p2 += 1
+		if p2 == n2:
+			p2 = 0
+		p3 += 1
+		if p3 == n3:
+			p3 = 0
+		p4 += 1
+		if p4 == n4:
+			p4 = 0
+		p5 += 1
+		if p5 == n5:
+			p5 = 0
+		p6 += 1
+		if p6 == n6:
+			p6 = 0
+		p7 += 1
+		if p7 == n7:
+			p7 = 0
+
+
+## Scale the loop so its loudest sample is `peak` and write res://audio/<name>.wav
+## (16-bit stereo): the loop, with the end of it again in front and the start of it
+## again behind (see MUSIC_PAD). The game sets how loud each layer plays.
+func _m_save(name: String, peak: float) -> void:
+	var top := 0.0
+	for i in m_n:
+		top = maxf(top, maxf(absf(m_l[i]), absf(m_r[i])))
+	var k := peak / maxf(top, 0.000001)
+	var sum := 0.0
+	var data := PackedByteArray()
+	data.resize((m_n + 2 * MUSIC_PAD) * 4)
+	for i in m_n + 2 * MUSIC_PAD:
+		var j := posmod(i - MUSIC_PAD, m_n)
+		var a := m_l[j] * k
+		var b := m_r[j] * k
+		if i >= MUSIC_PAD and i < MUSIC_PAD + m_n:
+			sum += a * a + b * b
+		data.encode_s16(i * 4, int(round(a * 32767.0)))
+		data.encode_s16(i * 4 + 2, int(round(b * 32767.0)))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = MUSIC_RATE
+	wav.stereo = true
+	wav.data = data
+	var err := wav.save_to_wav(OUT_DIR + name + ".wav")
+	var rms := sqrt(sum / maxi(1, m_n * 2))
+	report.append("%-18s %5.1f s  peak %6.1f dB  rms %6.1f dB  stereo %d Hz%s" % [name, float(m_n) / MUSIC_RATE, linear_to_db(peak), linear_to_db(maxf(rms, 0.00001)), MUSIC_RATE, "" if err == OK else "  SAVE ERROR %d" % err])
+
+
+func _bake_music() -> void:
+	mrng.seed = 20261217
+	var low := _wavetable([1.0, 0.45, 0.2, 0.08])
+	var warm := _wavetable([1.0, 0.5, 0.28, 0.14, 0.08, 0.04])
+	var open := _wavetable([1.0, 0.6, 0.4, 0.26, 0.17, 0.11, 0.07, 0.04])
+	var glass := _wavetable([1.0, 0.1, 0.03])
+
+	# ---- calm: D add9, B minor 7, G major 7, E minor 9, A sus4. No C sharp anywhere,
+	# so D E F# A B fit over all five.
+	_m_begin(80.0)
+	_m_chords([
+		[-24, -17, -12, -5, 2, 4],
+		[-15, -8, -5, 0, 4],
+		[-19, -12, -7, -3, 4, 7],
+		[-22, -15, -7, 0, 4],
+		[-17, -10, -5, 0, 2],
+	], 16.0, 6.0, low, warm, 0.6, 1.0)
+	_m_sweep(700.0, 2200.0, 2, 5)
+	_m_reverb(0.55, 4.5, 2600.0)
+	_m_save("music_calm_pad", 0.5)
+
+	# A note every four or five seconds, in twos and threes with long gaps between.
+	_m_begin(61.0)
+	_m_notes([
+		[2.0, 7, 0.8], [4.2, 16, 0.6], [6.6, 14, 0.7],
+		[13.0, 12, 0.9],
+		[19.5, 9, 0.7], [21.4, 7, 0.8],
+		[28.0, 14, 0.7], [30.3, 16, 0.6], [32.8, 19, 0.45],
+		[40.0, 12, 0.85],
+		[46.5, 4, 0.9], [48.4, 7, 0.75], [50.6, 9, 0.7],
+		[56.0, 14, 0.65],
+	], 6.0, 1.25, 0.9)
+	_m_reverb(0.9, 6.0, 3000.0)
+	_m_save("music_calm_notes", 0.5)
+
+	# High, glassy notes that come and go: D, E and A only.
+	_m_begin(37.0)
+	_pad_note(glass, _hz(7), 1.0, 11.0, 5.0, 1.0, -0.3, 4.0)
+	_pad_note(glass, _hz(14), 9.0, 12.0, 5.0, 0.8, 0.35, 5.0)
+	_pad_note(glass, _hz(12), 19.0, 12.0, 5.0, 0.9, -0.1, 4.0)
+	_pad_note(glass, _hz(19), 27.0, 12.0, 5.5, 0.5, 0.25, 5.0)
+	_m_reverb(0.8, 6.0, 3000.0)
+	_m_save("music_calm_glow", 0.5)
+
+	# ---- tense: a low D and A that will not settle (the D keeps leaning up to E flat,
+	# the A up to B flat), swelling slowly like breathing. The upper octave is there so
+	# that it can still be heard on small speakers, which have no bass.
+	_m_begin(40.0)
+	_m_chords([
+		[-24, -17, -12, -5],
+		[-24, -17, -11, -5],
+		[-24, -16, -12, -4],
+		[-24, -17, -11, -5],
+	], 10.0, 5.0, warm, warm, 0.8, 0.7)
+	_m_sweep(420.0, 1100.0, 1, 3)
+	_m_throb(48.0, 0.3)
+	_m_reverb(0.5, 5.0, 1500.0)
+	_m_save("music_tense_drone", 0.5)
+
+	# Above it, notes a semitone or a tritone apart fading in and out, and three low
+	# soft notes.
+	_m_begin(29.0)
+	_pad_note(glass, _hz(-5), 1.0, 11.0, 4.5, 1.0, -0.3, 5.0)
+	_pad_note(glass, _hz(-4), 3.5, 9.0, 4.0, 0.7, 0.3, 5.0)
+	_pad_note(glass, _hz(0), 13.0, 10.0, 4.5, 0.8, 0.2, 5.0)
+	_pad_note(glass, _hz(6), 15.5, 8.0, 3.5, 0.5, -0.4, 6.0)
+	_pad_note(glass, _hz(1), 22.0, 9.0, 4.0, 0.7, 0.0, 5.0)
+	_m_notes([[7.0, -12, 0.9], [19.5, -11, 0.8], [26.0, -17, 0.9]], 7.0, 0.6, 0.0)
+	_m_reverb(0.9, 7.0, 2000.0)
+	_m_save("music_tense_veil", 0.5)
+
+	# ---- triumph: the calm chords set higher and wider, with more light in them:
+	# D add9, G 6/9, B minor 7, A sus4.
+	_m_begin(48.0)
+	_m_chords([
+		[-24, -12, -5, 0, 4, 7, 14],
+		[-19, -12, -3, 0, 2, 7, 12],
+		[-15, -8, -3, 0, 4, 7, 16],
+		[-17, -10, -5, 0, 2, 7, 14],
+	], 12.0, 5.0, low, open, 0.6, 1.0)
+	_m_sweep(900.0, 3200.0, 2, 3)
+	_m_reverb(0.6, 5.0, 3500.0)
+	_m_save("music_triumph_pad", 0.5)
+
+	# Three slow climbs of soft bells.
+	_m_begin(31.0)
+	_m_notes([
+		[1.0, 0, 0.8], [2.4, 4, 0.75], [3.8, 7, 0.75], [5.2, 12, 0.8],
+		[11.0, 2, 0.75], [12.4, 7, 0.7], [13.8, 9, 0.7], [15.2, 14, 0.7], [16.6, 16, 0.6],
+		[22.0, 4, 0.8], [23.4, 7, 0.7], [24.8, 12, 0.75], [26.2, 19, 0.5],
+	], 5.5, 1.5, 0.7)
+	_m_reverb(0.8, 6.0, 4000.0)
+	_m_save("music_triumph_bells", 0.5)

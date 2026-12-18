@@ -208,6 +208,11 @@ class Marker extends Control:
 		var at := Vector2(round(-w * 0.5), top + (px * 1.36 - (f.get_ascent(px) + f.get_descent(px))) * 0.5 + f.get_ascent(px))
 		# A dark plate behind the words, so they read against sky, plaster and grass alike.
 		var pad := Vector2(8, 2)
+		# A marker pinned to the edge of the screen keeps its words on screen too.
+		var area := get_parent_area_size()
+		if area.x > 0.0:
+			var margin := 6.0
+			at.x = clampf(at.x, margin + pad.x - position.x, area.x - margin - pad.x - w - position.x)
 		var line_h := f.get_ascent(px) + f.get_descent(px)
 		draw_style_box(K.flat(Color(0.11, 0.07, 0.04, 0.62), 9), Rect2(at.x - pad.x, at.y - f.get_ascent(px) - pad.y, w + pad.x * 2.0, line_h + pad.y * 2.0))
 		K.draw_text(self, at + Vector2(0, 1), s, f, px, Color(0, 0, 0, 0.5 * alpha), 1)

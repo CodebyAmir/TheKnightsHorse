@@ -13,6 +13,14 @@
 #   hold BOTH             walk on
 #   wheel                 zoom
 # The pointer hides while dragging and comes back where it was.
+#
+# The survival game calls set_profile("survival"): its own key table and gamepad layout
+# (see Settings), and with Settings camera_mode "action" (its default) the mouse works
+# as in most action games instead: the pointer is hidden and the mouse always turns the
+# view, and the buttons are ordinary bindable keys ("MouseLeft" attack, "MouseRight"
+# block, "MouseMiddle" lock on). Menus (gameplay false), holding Alt, or free_cursor
+# bring the pointer back. camera_mode "classic" keeps the drags above; a click that
+# does not become a drag then counts as a press of whatever the button is bound to.
 extends Node
 
 const SettingsScript = preload("res://scripts/core/settings.gd")
@@ -33,6 +41,27 @@ const PAD_LABEL := {
 }
 ## The left and right buttons belong to the camera; only the middle one can be bound.
 const MOUSE_CODES := {"MouseMiddle": MOUSE_BUTTON_MIDDLE}
+
+## The survival game's gamepad. A button may serve two actions: LB blocks on foot and
+## kicks in the saddle (whoever reads them knows which applies).
+const SV_PAD_BUTTON := {
+	"jump": [JOY_BUTTON_A], "dodge": [JOY_BUTTON_B], "interact": [JOY_BUTTON_X], "mount": [JOY_BUTTON_Y],
+	"attack": [JOY_BUTTON_RIGHT_SHOULDER], "block": [JOY_BUTTON_LEFT_SHOULDER], "kick": [JOY_BUTTON_LEFT_SHOULDER],
+	"lock_on": [JOY_BUTTON_RIGHT_STICK], "autorun": [JOY_BUTTON_LEFT_STICK],
+	"inventory": [JOY_BUTTON_BACK], "pause": [JOY_BUTTON_START],
+	"map": [JOY_BUTTON_DPAD_UP], "whistle": [JOY_BUTTON_DPAD_DOWN], "build": [JOY_BUTTON_DPAD_LEFT], "craft": [JOY_BUTTON_DPAD_RIGHT],
+}
+const SV_PAD_TRIGGER := {"gallop": JOY_AXIS_TRIGGER_RIGHT, "hot_next": JOY_AXIS_TRIGGER_LEFT}
+const SV_PAD_LABEL := {
+	"jump": "A", "dodge": "B", "interact": "X", "mount": "Y", "attack": "RB", "block": "LB", "kick": "LB",
+	"lock_on": "R3", "autorun": "L3", "inventory": "Back", "pause": "Start", "gallop": "RT", "hot_next": "LT",
+	"map": "D-pad up", "whistle": "D-pad down", "build": "D-pad left", "craft": "D-pad right",
+	"forward": "L-stick", "back": "L-stick", "left": "L-stick", "right": "L-stick", "walk": "L-stick",
+}
+## Mouse buttons the survival game can bind like keys.
+const SV_MOUSE := {"MouseLeft": MOUSE_BUTTON_LEFT, "MouseRight": MOUSE_BUTTON_RIGHT, "MouseMiddle": MOUSE_BUTTON_MIDDLE}
+## A press shorter than this that does not drag is a click (classic camera mode).
+const CLICK_MS := 350
 ## Pixels the mouse must travel with a button held before it counts as a drag.
 const DRAG_START := 3.0
 const KEY_LABELS := {
@@ -69,6 +98,10 @@ var rmb := false
 var looking := false
 ## Mouse wheel zoom this frame (+ = zoom out).
 var zoom_delta := 0.0
+## "horse" (the horse game, the default) or "survival". Change with set_profile().
+var profile := "horse"
+## Survival game: set true to show the pointer while the game keeps running.
+var free_cursor := false
 
 var _ids: Array[String] = []
 var _names := {}  # action id -> StringName "kh_<id>"
@@ -90,18 +123,50 @@ var _menu_dir := ""
 var _menu_t := 0.0
 var _pad := -1
 var _pad_axes := [0.0, 0.0, 0.0, 0.0]
+# Survival game: mouse buttons bound like keys (button -> [action ids]), the ones held
+# down as actions right now, when each went down, and whether the pointer is grabbed.
+var _mouse_binds := {}
+var _mb_down := {}
+var _mb_at := {}
+var _grabbed := false
+var _focused := true
 
 
 func _init() -> void:
 	process_priority = -100
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	for a in SettingsScript.ACTIONS:
+	# Every action either game has: an InputMap action each.
+	for a in SettingsScript.HORSE_ACTIONS + SettingsScript.SURVIVAL_ACTIONS:
 		var id: String = a.id
+		if _names.has(id):
+			continue
 		_ids.append(id)
 		_names[id] = StringName("kh_" + id)
 		_pressed[id] = false
 		_prev[id] = false
 		_queued[id] = false
+
+
+## Switch to the keys, gamepad layout and mouse of "horse" (the horse game) or
+## "survival" (the survival game). The survival game calls this once at start.
+func set_profile(p: String) -> void:
+	if p == profile:
+		return
+	profile = p
+	_end_drag()
+	_release_grab()
+	Settings.use_profile(p)  # (emits changed, which rebuilds the input map)
+	_rebuild()
+
+
+## True when the survival game's action camera is on: the mouse always turns the view.
+func action_cam() -> bool:
+	return profile == "survival" and str(Settings.values.get("camera_mode", "action")) == "action"
+
+
+## True while the pointer is hidden and grabbed by the action camera.
+func cursor_grabbed() -> bool:
+	return _grabbed
 
 
 func _ready() -> void:
@@ -134,6 +199,9 @@ func event_for(code: String) -> InputEvent:
 ## (Re)builds the kh_* actions from the player's bindings. Runs whenever settings change.
 func _rebuild() -> void:
 	var bindings: Dictionary = Settings.values.bindings
+	var sv := profile == "survival"
+	_mouse_binds = {}
+	_mb_down = {}
 	for id in _ids:
 		var action: StringName = _names[id]
 		if InputMap.has_action(action):
@@ -144,16 +212,27 @@ func _rebuild() -> void:
 		else:
 			InputMap.add_action(action, 0.45)
 		for code in bindings.get(id, []):
-			var ev := event_for(str(code))
+			var c := str(code)
+			if sv and SV_MOUSE.has(c):
+				# Mouse buttons are followed by hand (_input), so that a click on a menu
+				# or with the pointer out never swings an axe.
+				var b: int = SV_MOUSE[c]
+				if not _mouse_binds.has(b):
+					_mouse_binds[b] = []
+				_mouse_binds[b].append(id)
+				continue
+			var ev := event_for(c)
 			if ev != null:
 				InputMap.action_add_event(action, ev)
-		if PAD_BUTTON.has(id):
+		var buttons: Array = SV_PAD_BUTTON.get(id, []) if sv else ([PAD_BUTTON[id]] if PAD_BUTTON.has(id) else [])
+		for btn in buttons:
 			var jb := InputEventJoypadButton.new()
-			jb.button_index = PAD_BUTTON[id]
+			jb.button_index = btn
 			InputMap.action_add_event(action, jb)
-		if PAD_TRIGGER.has(id):
+		var triggers: Dictionary = SV_PAD_TRIGGER if sv else PAD_TRIGGER
+		if triggers.has(id):
 			var jm := InputEventJoypadMotion.new()
-			jm.axis = PAD_TRIGGER[id]
+			jm.axis = triggers[id]
 			jm.axis_value = 1.0
 			InputMap.action_add_event(action, jm)
 		_prev[id] = false
@@ -163,6 +242,77 @@ func _rebuild() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_end_drag()
+		_focused = false
+		_release_grab()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_focused = true
+
+
+## Action camera: hide and grab the pointer while the game has it, give it back otherwise.
+func _update_grab() -> void:
+	var want := action_cam() and gameplay and not free_cursor and _capture == null and _focused \
+		and not Input.is_physical_key_pressed(KEY_ALT)
+	if want == _grabbed:
+		return
+	if want:
+		_grabbed = true
+		_end_drag()
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	else:
+		_release_grab()
+
+
+func _release_grab() -> void:
+	_mb_down = {}
+	if not _grabbed:
+		return
+	_grabbed = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var vp := get_viewport()
+	if vp != null:
+		vp.warp_mouse(vp.get_visible_rect().size * 0.5)
+
+
+## The actions a mouse button is bound to went down (survival game).
+func _mouse_press(b: int) -> void:
+	_any_queued = true
+	for id: String in _mouse_binds.get(b, []):
+		if gameplay:
+			_queued[id] = true
+
+
+## True while a mouse button bound to `id` is held as an action.
+func _mouse_holds(id: String) -> bool:
+	for b in _mb_down:
+		if _mb_down[b] and _mouse_binds.get(b, []).has(id):
+			return true
+	return false
+
+
+## The survival game's mouse in the action camera: returns true if it took the event.
+func _action_mouse(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		if _grabbed:
+			_acc_dx += event.screen_relative.x
+			_acc_dy += event.screen_relative.y
+		return true
+	if not (event is InputEventMouseButton):
+		return false
+	var b: int = event.button_index
+	if not event.pressed:
+		_mb_down.erase(b)
+		return _grabbed
+	_set_device("kb")
+	if not _grabbed:
+		return false  # the pointer is out: the click belongs to whatever is under it
+	get_viewport().set_input_as_handled()
+	match b:
+		MOUSE_BUTTON_WHEEL_DOWN: _acc_zoom += 1.0
+		MOUSE_BUTTON_WHEEL_UP: _acc_zoom -= 1.0
+		_:
+			_mb_down[b] = true
+			_mouse_press(b)
+	return true
 
 
 ## True while the right button is steering the horse.
@@ -190,6 +340,8 @@ func _input(event: InputEvent) -> void:
 	if _capture != null:
 		_capture_event(event)
 		return
+	if action_cam() and _action_mouse(event):
+		return
 	if event is InputEventMouseMotion:
 		if _held():
 			# Real screen pixels, whatever the window is scaled to.
@@ -210,6 +362,12 @@ func _input(event: InputEvent) -> void:
 		if event.pressed:
 			_set_device("kb")
 		else:
+			# Classic mouse in the survival game: a click that never became a drag is a
+			# press of whatever that button is bound to.
+			var b: int = event.button_index
+			if profile == "survival" and _drag_px <= DRAG_START and Time.get_ticks_msec() - int(_mb_at.get(b, 0)) < CLICK_MS \
+					and ((b == MOUSE_BUTTON_LEFT and lmb) or (b == MOUSE_BUTTON_RIGHT and rmb) or (b == MOUSE_BUTTON_MIDDLE and _mmb)):
+				_mouse_press(b)
 			match event.button_index:
 				MOUSE_BUTTON_LEFT: lmb = false
 				MOUSE_BUTTON_RIGHT: rmb = false
@@ -236,6 +394,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton) or not event.pressed:
 		return
 	var b: int = event.button_index
+	if action_cam() and b != MOUSE_BUTTON_WHEEL_DOWN and b != MOUSE_BUTTON_WHEEL_UP:
+		return  # (only the wheel, with the pointer out; the rest is _action_mouse())
 	if b == MOUSE_BUTTON_LEFT or b == MOUSE_BUTTON_RIGHT or b == MOUSE_BUTTON_MIDDLE:
 		if b != MOUSE_BUTTON_RIGHT:
 			_any_queued = true
@@ -244,6 +404,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not _held():
 			_drag_px = 0.0
 			_cursor_home = get_viewport().get_mouse_position()
+		_mb_at[b] = Time.get_ticks_msec()
 		match b:
 			MOUSE_BUTTON_LEFT: lmb = true
 			MOUSE_BUTTON_RIGHT: rmb = true
@@ -273,6 +434,10 @@ func _capture_event(event: InputEvent) -> void:
 	elif event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_MIDDLE:
 			code = "MouseMiddle"
+		elif profile == "survival" and event.button_index == MOUSE_BUTTON_LEFT:
+			code = "MouseLeft"
+		elif profile == "survival" and event.button_index == MOUSE_BUTTON_RIGHT:
+			code = "MouseRight"
 		else:
 			return  # left and right buttons are the camera, the wheel zooms
 		get_viewport().set_input_as_handled()
@@ -360,7 +525,7 @@ func _process(dt: float) -> void:
 	_any = _any_queued
 	_any_queued = false
 	for id in _ids:
-		var now := Input.is_action_pressed(_names[id])
+		var now := Input.is_action_pressed(_names[id]) or (not _mb_down.is_empty() and _mouse_holds(id))
 		var hit: bool = _queued[id] or (now and not _prev[id])
 		_pressed[id] = hit
 		_prev[id] = now
@@ -373,6 +538,8 @@ func _process(dt: float) -> void:
 	# A menu opened in the middle of a drag: give the pointer back.
 	if not gameplay and (_held() or _captured):
 		_end_drag()
+	if profile == "survival":
+		_update_grab()
 
 	# Look and zoom gathered since the last frame.
 	look_dx = _acc_dx
@@ -394,10 +561,12 @@ func _process(dt: float) -> void:
 	if pad >= 0:
 		sx += _pad_axes[0]
 		sy -= _pad_axes[1]
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT): sx += 1.0
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT): sx -= 1.0
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP): sy += 1.0
-		if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN): sy -= 1.0
+		# (In the survival game the d-pad is four buttons of its own: map, whistle, build, craft.)
+		if profile != "survival":
+			if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_RIGHT): sx += 1.0
+			if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_LEFT): sx -= 1.0
+			if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_UP): sy += 1.0
+			if Input.is_joy_button_pressed(pad, JOY_BUTTON_DPAD_DOWN): sy -= 1.0
 		# Right stick looks around.
 		look_dx += _pad_axes[2] * 900.0 * dt
 		look_dy += _pad_axes[3] * 600.0 * dt
@@ -418,6 +587,11 @@ func _process(dt: float) -> void:
 
 
 func _pad_holds(pad: int, id: String) -> bool:
+	if profile == "survival":
+		for btn in SV_PAD_BUTTON.get(id, []):
+			if Input.is_joy_button_pressed(pad, btn):
+				return true
+		return SV_PAD_TRIGGER.has(id) and Input.get_joy_axis(pad, SV_PAD_TRIGGER[id]) > 0.45
 	if PAD_BUTTON.has(id) and Input.is_joy_button_pressed(pad, PAD_BUTTON[id]):
 		return true
 	return PAD_TRIGGER.has(id) and Input.get_joy_axis(pad, PAD_TRIGGER[id]) > 0.45
@@ -452,7 +626,7 @@ func _pad_menu(pad: int, dt: float) -> void:
 func down(action: String) -> bool:
 	if not gameplay and action != "pause":
 		return false
-	return Input.is_action_pressed(_names[action])
+	return Input.is_action_pressed(_names[action]) or (not _mb_down.is_empty() and _mouse_holds(action))
 
 
 ## Went down this frame.
@@ -471,7 +645,7 @@ func any_pressed() -> bool:
 ## ("W", "Space", "A").
 func label(action: String) -> String:
 	if device == "pad":
-		return PAD_LABEL.get(action, "?")
+		return (SV_PAD_LABEL if profile == "survival" else PAD_LABEL).get(action, "?")
 	var codes: Array = Settings.values.bindings.get(action, [])
 	return key_label(str(codes[0])) if codes.size() > 0 else "unbound"
 

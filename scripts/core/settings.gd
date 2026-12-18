@@ -4,7 +4,13 @@ extends Node
 
 signal changed
 
-const ACTIONS := [
+# Two games share these settings: the horse game (main.tscn, scripts/game) and the
+# survival game (survival.tscn, scripts/survival). Each has its own list of actions and
+# its own key table; use_profile() (called through Controls.set_profile()) picks the one
+# that is running. Everything else (sound, video, camera feel) is shared.
+
+## The horse game's actions, as its Controls tab lists them.
+const HORSE_ACTIONS := [
 	{"id": "forward", "label": "Go forward", "hint": "Away from the camera. Both mouse buttons do the same."},
 	{"id": "back", "label": "Slow down / back up", "hint": "Dig your hooves in."},
 	{"id": "left", "label": "Go left", "hint": "Heads to the left of the view. Sidesteps while the right mouse button steers."},
@@ -20,6 +26,47 @@ const ACTIONS := [
 	{"id": "buck", "label": "Buck him off (hold)", "hint": "When he will not listen. He sulks."},
 	{"id": "pause", "label": "Pause", "hint": ""},
 ]
+
+## The survival game's actions: you are Sir Osric's squire, Pudding is your mount.
+## (buck is the horse game's alone and is left out.)
+const SURVIVAL_ACTIONS := [
+	{"id": "forward", "label": "Move forward", "hint": "Away from the camera."},
+	{"id": "back", "label": "Move back", "hint": "Towards the camera. On horseback: rein in, then back up."},
+	{"id": "left", "label": "Move left", "hint": "To the left of the view."},
+	{"id": "right", "label": "Move right", "hint": "To the right of the view."},
+	{"id": "attack", "label": "Attack / use tool", "hint": "Swing whatever is in your hand. Hold for a heavy blow."},
+	{"id": "block", "label": "Block", "hint": "Hold to guard. Better with a shield than with an axe, but an axe is better than your face."},
+	{"id": "dodge", "label": "Dodge roll", "hint": "A roll the way you are moving. Nothing can hit you mid-roll. On horseback, a quick hop. Uses stamina."},
+	{"id": "jump", "label": "Jump", "hint": "Logs, ditches, small dignities."},
+	{"id": "gallop", "label": "Sprint / gallop", "hint": "Hold to run flat out on foot, or to gallop. Uses stamina."},
+	{"id": "walk", "label": "Walk", "hint": "Slow and quiet."},
+	{"id": "autorun", "label": "Keep going (toggle)", "hint": "Runs or rides on by itself until you stop it."},
+	{"id": "interact", "label": "Use / pick up / talk", "hint": "Gather by hand, pick things up, open, talk."},
+	{"id": "lock_on", "label": "Lock on", "hint": "Keep the camera and your blows on one enemy. Again to let go."},
+	{"id": "mount", "label": "Mount / dismount", "hint": "Climb on Pudding, or off. She has to be close."},
+	{"id": "whistle", "label": "Call your horse", "hint": "Pudding comes trotting. Eventually."},
+	{"id": "kick", "label": "Horse kick", "hint": "In the saddle: Pudding kicks whatever is nearest, front or back."},
+	{"id": "whinny", "label": "Whinny", "hint": "In the saddle: Pudding says something rude to the wildlife."},
+	{"id": "sheathe", "label": "Put away / draw", "hint": "Hands free, or back to work."},
+	{"id": "inventory", "label": "Inventory", "hint": "Your pack, and Pudding's saddlebags when she is near."},
+	{"id": "craft", "label": "Crafting", "hint": ""},
+	{"id": "build", "label": "Build", "hint": ""},
+	{"id": "map", "label": "Map", "hint": ""},
+	{"id": "hot_1", "label": "Hotbar 1", "hint": ""},
+	{"id": "hot_2", "label": "Hotbar 2", "hint": ""},
+	{"id": "hot_3", "label": "Hotbar 3", "hint": ""},
+	{"id": "hot_4", "label": "Hotbar 4", "hint": ""},
+	{"id": "hot_5", "label": "Hotbar 5", "hint": ""},
+	{"id": "hot_6", "label": "Hotbar 6", "hint": ""},
+	{"id": "hot_7", "label": "Hotbar 7", "hint": ""},
+	{"id": "hot_8", "label": "Hotbar 8", "hint": ""},
+	{"id": "hot_next", "label": "Next hotbar slot", "hint": "Left trigger on a gamepad."},
+	{"id": "hot_prev", "label": "Previous hotbar slot", "hint": ""},
+	{"id": "pause", "label": "Pause", "hint": ""},
+]
+
+## What the Controls tab lists: the actions of the game that is running (see use_profile()).
+var ACTIONS: Array = HORSE_ACTIONS
 
 # Binding codes: a physical key name as OS.get_keycode_string() gives it ("W", "Up",
 # "Shift", "Space", "Escape"), or "MouseMiddle". (The left and right mouse buttons
@@ -41,6 +88,45 @@ const DEFAULT_BINDINGS := {
 	"pause": ["Escape", "P"],
 }
 
+## The survival game's keys. In its "action" camera mode the mouse always turns the
+## view, so the left and right buttons are free to attack and block ("MouseLeft",
+## "MouseRight"); hold Alt for a pointer.
+const DEFAULT_SV_BINDINGS := {
+	"forward": ["W", "Up"],
+	"back": ["S", "Down"],
+	"left": ["A", "Left"],
+	"right": ["D", "Right"],
+	"attack": ["MouseLeft"],
+	"block": ["MouseRight"],
+	"dodge": ["Ctrl", "V"],
+	"jump": ["Space"],
+	"gallop": ["Shift"],
+	"walk": ["Z"],
+	"autorun": ["NumLock", "R"],
+	"interact": ["E"],
+	"lock_on": ["MouseMiddle", "T"],
+	"mount": ["F"],
+	"whistle": ["H"],
+	"kick": ["G"],
+	"whinny": ["Q"],
+	"sheathe": ["X"],
+	"inventory": ["Tab", "I"],
+	"craft": ["C"],
+	"build": ["B"],
+	"map": ["M"],
+	"hot_1": ["1"],
+	"hot_2": ["2"],
+	"hot_3": ["3"],
+	"hot_4": ["4"],
+	"hot_5": ["5"],
+	"hot_6": ["6"],
+	"hot_7": ["7"],
+	"hot_8": ["8"],
+	"hot_next": [],
+	"hot_prev": [],
+	"pause": ["Escape", "P"],
+}
+
 const DEFAULT_SETTINGS := {
 	# Gameplay
 	"difficulty": "standard",  # gentle | standard | stubborn
@@ -50,6 +136,9 @@ const DEFAULT_SETTINGS := {
 	"invert_y": false,
 	"cam_shake": true,
 	"cam_follow": true,  # swing back behind the horse when it moves
+	# Survival game: "action" (the mouse always turns the view; left click attacks, right
+	# blocks) or "classic" (drag with the buttons to look and steer, as in the horse game).
+	"camera_mode": "action",
 	# Video
 	"fullscreen": true,
 	"quality": "high",  # low | medium | high
@@ -68,8 +157,9 @@ const DEFAULT_SETTINGS := {
 	"high_contrast": false,
 	"reduce_motion": false,
 	"hold_to_buck": true,
-	# Controls
+	# Controls (on disk "bindings" is always the horse game's table)
 	"bindings": DEFAULT_BINDINGS,
+	"bindings_survival": DEFAULT_SV_BINDINGS,
 	# Bumped when the control scheme changes so old key lists are not kept.
 	"controls_version": 2,
 }
@@ -92,6 +182,10 @@ var values: Dictionary
 var progress: Dictionary
 ## Set by test tools so a test run never reads or overwrites the player's real files.
 var ephemeral := false
+## Whose keys values.bindings holds right now: "horse" (the default) or "survival".
+var profile := "horse"
+## The horse game's key table, parked here while the survival game's is in use.
+var _horse_bindings := {}
 
 
 func _init() -> void:
@@ -105,9 +199,31 @@ func _init() -> void:
 		values.bindings = DEFAULT_BINDINGS.duplicate(true)
 	values.controls_version = CONTROLS_VERSION
 	# Make sure every action has a binding list even if the save is from an older build.
-	for a in ACTIONS:
-		if typeof(values.bindings.get(a.id)) != TYPE_ARRAY:
-			values.bindings[a.id] = DEFAULT_BINDINGS[a.id].duplicate()
+	_fill_keys(values.bindings, HORSE_ACTIONS, DEFAULT_BINDINGS)
+	_fill_keys(values.bindings_survival, SURVIVAL_ACTIONS, DEFAULT_SV_BINDINGS)
+
+
+static func _fill_keys(table: Dictionary, actions: Array, defaults: Dictionary) -> void:
+	for a in actions:
+		if typeof(table.get(a.id)) != TYPE_ARRAY:
+			table[a.id] = defaults[a.id].duplicate()
+
+
+## Switch values.bindings and ACTIONS to the keys of the game that is running:
+## "horse" or "survival". (Controls.set_profile() calls this and rebuilds the input.)
+func use_profile(p: String) -> void:
+	if p == profile:
+		return
+	if p == "survival":
+		_horse_bindings = values.bindings
+		values.bindings = values.bindings_survival
+		ACTIONS = SURVIVAL_ACTIONS
+	else:
+		values.bindings_survival = values.bindings
+		values.bindings = _horse_bindings
+		ACTIONS = HORSE_ACTIONS
+	profile = p
+	changed.emit()
 
 
 func _saved_has(path: String, key: String) -> bool:
@@ -138,6 +254,8 @@ func _load(path: String, defaults: Dictionary) -> Dictionary:
 ## Change one setting, save, and tell everyone who listens.
 func set_value(key: String, value) -> void:
 	values[key] = value
+	if key == "bindings" and profile == "survival":
+		values.bindings_survival = value
 	save()
 	changed.emit()
 
@@ -149,12 +267,16 @@ func on_change(fn: Callable) -> void:
 
 func reset_all() -> void:
 	values = DEFAULT_SETTINGS.duplicate(true)
+	if profile == "survival":
+		_horse_bindings = values.bindings
+		values.bindings = values.bindings_survival
 	save()
 	changed.emit()
 
 
+## Back to the default keys of the game that is running.
 func reset_bindings() -> void:
-	set_value("bindings", DEFAULT_BINDINGS.duplicate(true))
+	set_value("bindings", (DEFAULT_SV_BINDINGS if profile == "survival" else DEFAULT_BINDINGS).duplicate(true))
 
 
 func _write(path: String, data: Dictionary) -> void:
@@ -166,7 +288,14 @@ func _write(path: String, data: Dictionary) -> void:
 
 
 func save() -> void:
-	_write(FILE_SETTINGS, values)
+	if profile != "survival":
+		_write(FILE_SETTINGS, values)
+		return
+	# On disk "bindings" stays the horse game's table, whichever game is running.
+	var data := values.duplicate()
+	data.bindings = _horse_bindings
+	data.bindings_survival = values.bindings
+	_write(FILE_SETTINGS, data)
 
 
 func save_progress(patch: Dictionary) -> void:

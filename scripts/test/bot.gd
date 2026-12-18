@@ -653,7 +653,8 @@ func off(a: float, b: float) -> float:
 
 ## The camera, the mouse and the direction keys, driven with pretend mouse and key events.
 func mouse() -> void:
-	await start(0, 60)
+	# A quiet stretch after the windmill: nothing there tugs at the reins.
+	await start(2, 212)
 	var p = g.player
 	var c = g.cam
 	await sleep(0.5)

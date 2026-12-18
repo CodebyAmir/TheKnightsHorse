@@ -7,7 +7,7 @@
 #   godot --headless --path . --script res://tools/build_chars.gd
 #
 # Options (after --):
-#   --only=horse,knight   build only these
+#   --only=horse,knight   build only these (hero: the squire, the brigands and their tools)
 #   --quality=0.6         coarser (below 1) or finer meshes; for quick looks while modelling
 extends SceneTree
 
@@ -43,6 +43,12 @@ func _init() -> void:
 		for item: Array in KnightModel.build_all(k, quality):
 			failed += _save(item[1], KnightModel.path_of(item[0]))
 		k.root.free()
+	# The squire (and the brigands made from the same body), and the things they hold.
+	if (only.is_empty() or "hero" in only) and ResourceLoader.exists("res://scripts/actors/hero_model.gd"):
+		var HeroModel = load("res://scripts/actors/hero_model.gd")
+		print("hero:")
+		for item: Array in HeroModel.build_all(quality):
+			failed += _save(item[1], item[0])
 	quit(1 if failed > 0 else 0)
 
 

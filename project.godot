@@ -11,9 +11,9 @@ config_version=5
 [application]
 
 config/name="The Knight's Horse"
-config/description="You are the horse. The knight is an idiot. Keep him alive and let him take the credit."
+config/description="A squire, a horse, and a great deal of firewood. Sir Osric has retired to a meadow; somebody has to keep him alive."
 config/version="0.2.0"
-run/main_scene="res://main.tscn"
+run/main_scene="res://survival.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.7", "Forward Plus")
 boot_splash/bg_color=Color(0.106, 0.078, 0.063, 1)
@@ -48,4 +48,5 @@ window/stretch/aspect="expand"
 [rendering]
 
 anti_aliasing/quality/msaa_3d=2
+mesh_lod/lod_change/threshold_pixels=2.0
 environment/defaults/default_clear_color=Color(0.84, 0.92, 0.96, 1)

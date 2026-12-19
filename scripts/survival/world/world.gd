@@ -133,12 +133,24 @@ class World:
 				print("perf: %d fps  %.1fk tris  %d draws  %d chunks  cam %s" % [Engine.get_frames_per_second(),
 					Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0,
 					Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), nature._drawn.size(), cp.round()])
+		var sky_c: Color = sky.zenith.lerp(sky.horizon, 0.35)
 		for m: ShaderMaterial in [nature.mat_solid, nature.mat_blades]:
 			m.set_shader_parameter("wind", _wind)
 			m.set_shader_parameter("daylight", day_amt)
-			m.set_shader_parameter("sky_col", sky.zenith.lerp(sky.horizon, 0.35))
+			m.set_shader_parameter("sky_col", sky_c)
 		grass.material.set_shader_parameter("wind", _wind)
 		grass.material.set_shader_parameter("daylight", day_amt)
+		grass.material.set_shader_parameter("sky_col", sky_c)
+		# The ground's own bounce light follows the sky too (it was a fixed noon blue,
+		# and glowed at night).
+		# The characters' shaders read these two (declared in project.godot).
+		var sl := sky_c.srgb_to_linear()
+		RenderingServer.global_shader_parameter_set("world_sky", Vector3(sl.r, sl.g, sl.b))
+		RenderingServer.global_shader_parameter_set("world_day", day_amt)
+		var gm := ground_view.material as ShaderMaterial
+		if gm != null:
+			gm.set_shader_parameter("daylight", day_amt)
+			gm.set_shader_parameter("sky_col", sky_c)
 
 	# ------------------------------------------------------------------ the ground
 

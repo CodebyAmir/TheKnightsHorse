@@ -34,8 +34,8 @@ class DaySky:
 	## Direction of the light that is shining (sun by day, moon by night), and its colour.
 	var light_dir := Vector3(0, 1, 0)
 	var light_col := Color(1, 1, 1)
-	var zenith := Color(0.25, 0.53, 0.84)
-	var horizon := Color(0.84, 0.92, 0.96)
+	var zenith := Color(0.2, 0.44, 0.8)
+	var horizon := Color(0.7, 0.83, 0.93)
 	## 0 = deep night .. 1 = noon.
 	var level := 1.0
 	## 0 = day .. 1 = deep night.
@@ -59,8 +59,11 @@ class DaySky:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
-		env.tonemap_exposure = 0.95
+		env.tonemap_exposure = 0.88
 		env.tonemap_white = 6.0
+		# A last touch of grading: a little more contrast by day, a little less colour by
+		# night (the ground and trees do most of the moonlight shift themselves).
+		env.adjustment_enabled = true
 		env.fog_enabled = true
 		env.fog_mode = Environment.FOG_MODE_DEPTH
 		env.fog_light_energy = 1.0
@@ -149,13 +152,15 @@ class DaySky:
 		level = clampf(_ss(-0.18, 0.12, e) * 0.55 + _ss(0.05, 0.75, e) * 0.45, 0.0, 1.0)
 
 		# ------------------------------------------------ sky colours by the sun's height
+		# A real blue overhead and a pale blue (not white) horizon by day: the old near-white
+		# horizon fed the fog and washed every distance out to milk.
 		var keys := [
 			[-0.35, Color(0.015, 0.025, 0.07), Color(0.04, 0.065, 0.13)],
 			[-0.12, Color(0.05, 0.07, 0.18), Color(0.16, 0.16, 0.28)],
 			[-0.02, Color(0.16, 0.22, 0.45), Color(0.78, 0.48, 0.42)],
-			[0.06, Color(0.25, 0.40, 0.70), Color(0.98, 0.72, 0.50)],
-			[0.25, Color(0.27, 0.52, 0.84), Color(0.86, 0.88, 0.86)],
-			[0.6, Color(0.25, 0.53, 0.84), Color(0.84, 0.92, 0.96)],
+			[0.06, Color(0.23, 0.37, 0.68), Color(0.96, 0.7, 0.5)],
+			[0.25, Color(0.22, 0.45, 0.8), Color(0.76, 0.82, 0.86)],
+			[0.6, Color(0.2, 0.44, 0.8), Color(0.7, 0.83, 0.93)],
 		]
 		zenith = keys[0][1]
 		horizon = keys[0][2]
@@ -175,12 +180,14 @@ class DaySky:
 		light_dir = sun_dir if use_sun else moon_dir
 		var energy := 0.0
 		if use_sun:
+			# A warm, golden sun; the shade it leaves is cool (the ambient below): warm light
+			# and cool shadow is most of what makes it look painted.
 			var warm := 1.0 - _ss(0.04, 0.45, e)
-			light_col = Color(1.0, 0.96, 0.88).lerp(Color(1.0, 0.62, 0.36), warm)
-			energy = 1.15 * _ss(-0.03, 0.14, e) * lerpf(1.0, 0.85, warm)
+			light_col = Color(1.0, 0.93, 0.8).lerp(Color(1.0, 0.6, 0.34), warm)
+			energy = 1.1 * _ss(-0.03, 0.14, e) * lerpf(1.0, 0.85, warm)
 		else:
-			light_col = Color(0.62, 0.72, 1.0)
-			energy = 0.32 * _ss(-0.03, 0.18, me)
+			light_col = Color(0.55, 0.66, 1.0)
+			energy = 0.34 * _ss(-0.03, 0.18, me)
 		sun.light_color = light_col
 		sun.light_energy = energy
 		sun.light_specular = 0.6 if use_sun else 0.25
@@ -188,30 +195,35 @@ class DaySky:
 		sun.look_at_from_position(light_dir * 100.0, Vector3.ZERO, up)
 
 		# ------------------------------------------------ ambient, sky light and fill
+		# Less of this flat light than there was (it lit shade and sun alike and left the day
+		# looking bleached); what is left leans to the sky's cool blue, not the grass's yellow.
 		var day := 1.0 - night
-		var sky_c := Color(0.81, 0.90, 1.0).lerp(Color(0.16, 0.22, 0.42), night)
-		var ground_c := Color(0.49, 0.57, 0.31).lerp(Color(0.05, 0.06, 0.09), night)
+		var sky_c := Color(0.78, 0.88, 1.0).lerp(Color(0.16, 0.22, 0.42), night)
+		var ground_c := Color(0.42, 0.48, 0.3).lerp(Color(0.05, 0.06, 0.09), night)
 		sky_c = sky_c.lerp(Color(0.95, 0.7, 0.55), dusk_amt * 0.35)
-		var amb := Color((sky_c.r + ground_c.r) * 0.5, (sky_c.g + ground_c.g) * 0.5, (sky_c.b + ground_c.b) * 0.5)
+		var amb := sky_c.lerp(ground_c, 0.4)
 		# Under the deep wood's canopy the light is green and low; over the marsh, grey.
 		amb = amb.lerp(Color(0.32, 0.46, 0.38), _mood.y * 0.45 * day)
 		env.ambient_light_color = amb
-		env.ambient_light_energy = lerpf(0.42, 0.5, night) * lerpf(1.0, 0.85, _mood.y)
+		env.ambient_light_energy = lerpf(0.32, 0.46, night) * lerpf(1.0, 0.85, _mood.y)
 		sky_light.light_color = Color(maxf(sky_c.r - ground_c.r, 0.05), maxf(sky_c.g - ground_c.g, 0.05), maxf(sky_c.b - ground_c.b, 0.05))
-		sky_light.light_energy = lerpf(0.4, 0.22, night)
+		sky_light.light_energy = lerpf(0.3, 0.2, night)
 		fill.light_color = Color(0.74, 0.83, 1.0).lerp(Color(0.3, 0.4, 0.7), night)
-		fill.light_energy = lerpf(0.18, 0.08, night)
+		fill.light_energy = lerpf(0.13, 0.07, night)
+		env.adjustment_saturation = lerpf(1.0, 0.8, night)
+		env.adjustment_contrast = lerpf(1.06, 1.0, night)
 		var away := Vector3(-light_dir.x, 0.45, -light_dir.z).normalized()
 		fill.look_at_from_position(away * 100.0, Vector3.ZERO)
 
 		# ------------------------------------------------ fog: the horizon's colour
-		var fog_c := horizon.lerp(zenith, 0.15)
+		# Far things go blue, not white, and the haze starts further off.
+		var fog_c := horizon.lerp(zenith, 0.28)
 		fog_c = fog_c.lerp(Color(0.62, 0.68, 0.66), _mood.x * 0.5 * day)
 		fog_c = fog_c.lerp(Color(0.30, 0.42, 0.36), _mood.y * 0.55 * day)
 		env.fog_light_color = fog_c
 		var fe := fog_end * lerpf(1.0, 0.55, _mood.x) * lerpf(1.0, 0.6, _mood.y)
 		env.fog_depth_end = fe
-		env.fog_depth_begin = fe * lerpf(0.22, 0.05, maxf(_mood.x, _mood.y))
+		env.fog_depth_begin = fe * lerpf(0.3, 0.05, maxf(_mood.x, _mood.y))
 		if cam != null and cam.far < fog_end + 150.0:
 			cam.far = fog_end + 150.0
 

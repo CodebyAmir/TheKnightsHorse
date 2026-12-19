@@ -22,7 +22,9 @@ uniform vec3 view_pos = vec3(0.0);
 uniform float detail = 1.0;
 uniform vec3 sky_col : source_color = vec3(0.62, 0.78, 0.98);
 uniform vec3 bounce_col : source_color = vec3(0.30, 0.33, 0.20);
-uniform float bounce = 0.12;
+uniform float bounce = 0.1;
+// 0 at night, 1 by day (world.gd sets it): the bounce light fades with the sun.
+uniform float daylight = 1.0;
 
 const float N = 1025.0;
 const float HALF = 1024.0;
@@ -85,9 +87,12 @@ void fragment() {
 
 	// ------------------------------------------------ grass
 	vec3 grass = to_linear(tint.rgb);
+	// The painted grade (grass_field.gdshader does the same, so blades and ground match):
+	// a touch less lemon, a touch deeper. The baked tints read lime under the sun.
+	grass *= vec3(0.64, 0.79, 0.73);
 	grass *= 0.84 + 0.3 * n1 + 0.16 * (n2 - 0.5);
 	// Sun-bleached and lush patches.
-	grass = mix(grass, grass * vec3(1.18, 1.08, 0.62), smoothstep(0.58, 0.82, n2) * 0.45);
+	grass = mix(grass, grass * vec3(1.18, 1.08, 0.62), smoothstep(0.58, 0.82, n2) * 0.3);
 	grass = mix(grass, grass * vec3(0.78, 0.95, 0.85), smoothstep(0.62, 0.85, 1.0 - n2) * 0.35);
 	grass *= 1.0 + (n3 - 0.5) * 0.22 * mid + (n4 - 0.5) * 0.22 * near + (n5 - 0.5) * 0.14 * near;
 	vec3 col = grass;
@@ -102,7 +107,7 @@ void fragment() {
 	// ------------------------------------------------ dirt
 	vec3 dirt = vec3(0.30, 0.19, 0.095) * (0.82 + 0.36 * n3);
 	float peb = texture(noise_tex, p * 0.75).g;
-	dirt = mix(dirt, vec3(0.40, 0.31, 0.21), (1.0 - smoothstep(0.03, 0.12, peb)) * 0.6 * near);
+	dirt = mix(dirt, vec3(0.34, 0.26, 0.17), (1.0 - smoothstep(0.03, 0.12, peb)) * 0.6 * near);
 	dirt = mix(dirt, dirt * 0.7, smoothstep(0.6, 0.85, n4) * near);
 	float wd = smoothstep(0.38, 0.62, gm.r + (n3 - 0.5) * 0.4 + (n5 - 0.5) * 0.2 * near);
 	col = mix(col, dirt, wd);
@@ -114,8 +119,8 @@ void fragment() {
 	col = mix(col, mud, wm);
 
 	// ------------------------------------------------ sand and gravel
-	vec3 sand = vec3(0.56, 0.47, 0.30) * (0.88 + 0.24 * n3);
-	sand = mix(sand, vec3(0.36, 0.34, 0.31), (1.0 - smoothstep(0.04, 0.14, texture(noise_tex, p * 1.3).g)) * near * 0.7);
+	vec3 sand = vec3(0.37, 0.305, 0.19) * (0.88 + 0.24 * n3);
+	sand = mix(sand, vec3(0.30, 0.28, 0.25), (1.0 - smoothstep(0.04, 0.14, texture(noise_tex, p * 1.3).g)) * near * 0.7);
 	float ws = smoothstep(0.38, 0.62, gm.b + (n4 - 0.5) * 0.35 * near + (n2 - 0.5) * 0.2);
 	col = mix(col, sand, ws);
 
@@ -126,7 +131,7 @@ void fragment() {
 	// On a cliff the patterns run across the face, not down it.
 	vec2 face = abs(nw.x) > abs(nw.z) ? vec2(wpos.z, wpos.y) : vec2(wpos.x, wpos.y);
 	float strata = sin(wpos.y * 1.4 + n2 * 5.0 + texture(noise_tex, face * vec2(0.05, 0.2)).r * 3.0) * 0.5 + 0.5;
-	vec3 rock = mix(vec3(0.20, 0.185, 0.16), vec3(0.40, 0.37, 0.32), strata * 0.55 + n3 * 0.45);
+	vec3 rock = mix(vec3(0.19, 0.175, 0.155), vec3(0.34, 0.31, 0.27), strata * 0.55 + n3 * 0.45);
 	float crack = texture(noise_tex, face * vec2(0.09, 0.05) + 0.2).g;
 	rock *= mix(0.55, 1.0, smoothstep(0.02, 0.1, crack));
 	rock *= 0.9 + 0.2 * texture(noise_tex, face * 0.6).r * near;
@@ -138,13 +143,19 @@ void fragment() {
 	col *= 1.0 - clamp(cav, 0.0, 1.0) * 0.28;
 	col = mix(col, col * vec3(1.15, 1.1, 0.92), clamp(-cav, 0.0, 1.0) * 0.45);
 
+	// By moonlight colour drains out: greens and browns go to a cool blue-grey (the eye
+	// does it, and so do painters). Without this the night was just a dim green day.
+	{
+		float k_night = (1.0 - daylight) * 0.62;
+		col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.8, 0.92, 1.2), k_night);
+	}
 	ALBEDO = col;
 	ROUGHNESS = mix(0.95, 0.35, wm * (1.0 - wr));
 	SPECULAR = mix(0.12, 0.5, wm * (1.0 - wr));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	// A little sky and ground light of our own so the shaded side keeps its colour
 	// (the same idea as the characters' shader).
-	EMISSION = col * mix(bounce_col, sky_col, nw.y * 0.5 + 0.5) * bounce;
+	EMISSION = col * mix(bounce_col, sky_col, nw.y * 0.5 + 0.5) * bounce * mix(0.35, 1.0, daylight);
 }
 
 void light() {

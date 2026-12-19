@@ -155,6 +155,12 @@ void fragment() {
 	#endif
 	float nv = clamp(dot(n, VIEW), 0.0, 1.0);
 	vec3 wn = normalize(world_n);
+	// By moonlight colour drains out: greens and browns go to a cool blue-grey (the eye
+	// does it, and so do painters). Without this the night was just a dim green day.
+	{
+		float k_night = (1.0 - daylight) * 0.62;
+		base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))) * vec3(0.8, 0.92, 1.2), k_night);
+	}
 	ALBEDO = base * mix(0.58, 1.0, ao);
 	AO = mix(0.5, 1.0, ao);
 	AO_LIGHT_AFFECT = 0.3;

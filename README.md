@@ -165,7 +165,9 @@ The result is a single file, `build\TheKnightsHorse.exe`, that can be copied any
   Osric's lines at home (`lines_home.gd`). `scripts\survival\ui`: HUD, menus and screens.
 - `scripts\core`: input, audio, settings, window. `scripts\gfx`: the sculpting tools and
   models, sky and lighting, particles. `shaders\`: the painted look of the ground, plants,
-  grass, water and people.
+  grass, water and people. The people's shaders read two shader globals, `world_sky` and
+  `world_day` (declared in `project.godot`, set every frame by `world.gd`), so their rim
+  and bounce light follow the sky and go out at night.
 - The trees, rocks and plants are sculpted by `scripts\gfx\nature_models.gd` and kept in
   `models\env\*.res`. After changing that file, run
   `"$G" --headless --path . --script res://tools/build_nature.gd`
@@ -198,9 +200,9 @@ or settings:
   `--set=quality:medium` to compare).
 - `fight`: one of each creature round Wren in the Greenwood; prints what each does, then Wren
   fights.
-- `strings`: two brigands, a wolf and a bear attack while Wren deflects every blow perfectly;
-  prints the longest string each managed and how many blows were turned. Runs with
-  `--headless` too.
+- `strings`: two brigands, a wolf and a bear attack one at a time while Wren deflects every
+  blow perfectly (perilous thrusts are left alone: those are for dodging); prints the longest
+  string each managed and how many blows were turned. Runs with `--headless` too.
 - `stealth`: how long a wolf takes to spot Wren from 14 m, and whether a brigand with its
   back turned can be finished (with `--shots=`, a picture of the "?" and the "!").
 - `ride`: Wren gets on Pudding and rides straight; prints how far her head turns (should be 0).

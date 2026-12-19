@@ -14,6 +14,12 @@ uniform float rim = 0.5;
 uniform float bounce = 0.16;
 uniform vec3 sky_col : source_color = vec3(0.62, 0.78, 0.98);
 uniform vec3 ground_col : source_color = vec3(0.30, 0.33, 0.20);
+// The world's sky light (linear) and how much day there is: world.gd sets them every frame,
+// project.godot declares them. Without these every character kept a noon-blue rim and bounce
+// all night, and armour glowed in the dark. in_world 0 keeps sky_col (the creator's tent).
+global uniform vec3 world_sky;
+global uniform float world_day;
+uniform float in_world = 1.0;
 
 // The creator's colours are plain sRGB numbers (no source_color: Godot would make them
 // linear on the way in, and to_linear below would do it again, squaring every difference).
@@ -322,6 +328,10 @@ void fragment() {
 	vec3 n = normalize(NORMAL);
 	float nv = clamp(dot(n, VIEW), 0.0, 1.0);
 	vec3 wn = normalize(world_n);
+	// (By night the sky is all but black: a faint moonlit blue stays on the edges, so the
+	// squire is still a person and not a hole in the dark.)
+	vec3 sky_c = mix(sky_col, max(world_sky, vec3(0.1, 0.14, 0.3)), in_world);
+	float day_k = mix(1.0, mix(0.42, 1.0, world_day), in_world);
 	float metal = v_metal;
 	ALBEDO = base * mix(0.62, 1.0, ao) * (1.0 - metal * 0.45);
 	AO = mix(0.55, 1.0, ao);
@@ -331,18 +341,19 @@ void fragment() {
 	SPECULAR = 0.0;
 	float fres = pow(1.0 - nv, 3.0);
 	float up = smoothstep(-0.45, 0.5, wn.y);
-	vec3 glow = base * sky_col * fres * up * rim * mix(0.5, 1.0, ao);
+	vec3 glow = base * sky_c * fres * up * rim * mix(0.5, 1.0, ao);
 	if (metal > 0.01) {
 		vec3 wv = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 		vec3 r = reflect(-wv, wn);
 		float h = r.y;
-		vec3 sky = mix(sky_col, vec3(dot(sky_col, vec3(0.333))), 0.5);
+		vec3 sky = mix(sky_c, vec3(dot(sky_c, vec3(0.333))), 0.5);
 		vec3 env = mix(ground_col, sky * 1.15, smoothstep(-0.25, 0.3, h));
 		env += vec3(1.0, 0.97, 0.9) * 0.55 * exp(-pow((h - 0.12) * 5.0, 2.0));
 		float face = mix(0.62, 1.0, pow(1.0 - nv, 1.5));
 		glow += base * env * metal * (0.36 + 0.44 * v_shine) * face * mix(0.45, 1.0, ao);
 	}
-	glow += ALBEDO * mix(ground_col, sky_col, wn.y * 0.5 + 0.5) * bounce;
+	glow += ALBEDO * mix(ground_col, sky_c, wn.y * 0.5 + 0.5) * bounce;
+	glow *= day_k;
 	glow += vec3(1.0, 0.98, 0.95) * glint * 0.9;
 	EMISSION = glow;
 }

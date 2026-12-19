@@ -32,7 +32,7 @@ uniform float wind = 1.0;
 uniform vec2 wind_dir = vec2(0.8, 0.6);
 uniform vec3 sky_col : source_color = vec3(0.62, 0.78, 0.98);
 uniform vec3 bounce_col : source_color = vec3(0.30, 0.33, 0.20);
-uniform float bounce = 0.12;
+uniform float bounce = 0.1;
 uniform float daylight = 1.0;
 
 // Footprints of buildings: (ax, az, bx, bz) of a line (a point when a == b) and its
@@ -167,8 +167,9 @@ void vertex() {
 	float n1 = textureLod(noise_tex, p * 0.011, 0.0).r;
 	float n2 = textureLod(noise_tex, p * 0.043 + 0.31, 0.0).r;
 	vec3 grass = to_linear(tint.rgb);
+	grass *= vec3(0.64, 0.79, 0.73);
 	grass *= 0.84 + 0.3 * n1 + 0.16 * (n2 - 0.5);
-	grass = mix(grass, grass * vec3(1.18, 1.08, 0.62), smoothstep(0.58, 0.82, n2) * 0.45);
+	grass = mix(grass, grass * vec3(1.18, 1.08, 0.62), smoothstep(0.58, 0.82, n2) * 0.3);
 	grass = mix(grass, grass * vec3(0.78, 0.95, 0.85), smoothstep(0.62, 0.85, 1.0 - n2) * 0.35);
 	grass = mix(grass, grass * 0.7, smoothstep(0.3, 0.7, tint.a) * 0.6);
 	// A little of each clump's own.
@@ -189,13 +190,19 @@ void fragment() {
 	float t = v_t;
 	// Shaded at the root like the ground beneath; sunlit, a touch warmer, at the tips.
 	vec3 col = mix(v_col * 0.76, v_col * vec3(1.03, 1.02, 0.9), smoothstep(0.0, 1.0, t));
+	// By moonlight colour drains out: greens and browns go to a cool blue-grey (the eye
+	// does it, and so do painters). Without this the night was just a dim green day.
+	{
+		float k_night = (1.0 - daylight) * 0.62;
+		col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(0.8, 0.92, 1.2), k_night);
+	}
 	ALBEDO = col;
 	AO = mix(0.6, 1.0, t);
 	AO_LIGHT_AFFECT = 0.2;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	vec3 wn = (INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
-	EMISSION = col * mix(bounce_col, sky_col, wn.y * 0.5 + 0.5) * bounce * mix(0.4, 1.0, daylight);
+	EMISSION = col * mix(bounce_col, sky_col, wn.y * 0.5 + 0.5) * bounce * mix(0.35, 1.0, daylight);
 }
 
 void light() {

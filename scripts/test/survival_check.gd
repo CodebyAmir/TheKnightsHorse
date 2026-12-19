@@ -5,7 +5,7 @@
 #   look    a new game, then a picture from each region (and one at night at home)
 #   spot    pictures all round one place: --at=x,z (and --hour=h)
 #   creator the character creator: a few presets and tabs, then Begin and the squire at home
-#   strings enemy attack strings against a perfect guard (prints, no pictures needed)
+#   strings enemy attack strings against a perfect guard, one creature at a time (prints)
 #   stealth how fast a wolf catches on, and a brigand finished from behind (prints)
 #   ride    get on Pudding and ride straight: how far her head turns from straight ahead
 #   down    felled by a brigand, back up on the second wind, then felled again for good
@@ -203,40 +203,45 @@ func _strings() -> void:
 	game.world.set_time(10.0)
 	await _wait(1.0)
 	var hp: Vector3 = cb.hero_pos()
+	# One at a time: four at once and the guard never comes down between their blows, so
+	# nothing is ever a fresh raise (a block, not a deflect) and the check says nothing.
 	var put := [["brigand", 0.0, 4.0, "sword"], ["brigand", 1.5, 5.0, "club"], ["wolf", -1.5, 6.0, ""], ["bear", 3.0, 7.0, ""]]
 	var best := {}
 	for e: Array in put:
 		var a: float = e[1]
 		var c = cb.spawn(str(e[0]), hp.x + sin(a) * float(e[2]), hp.z + cos(a) * float(e[2]), INF, str(e[3]))
-		best[c] = [0, 0, 0, 0]  # longest string, deflects in this string, all deflects, most in one
-	var t := 0.0
-	while t < 22.0:
-		var guard := false
-		for c in cb.creatures:
-			if best.has(c):
-				if c.combo_deflects > best[c][1]:
-					best[c][2] += 1
-				best[c][1] = c.combo_deflects
-				best[c][3] = maxi(best[c][3], c.combo_deflects)
-			if c.state != "attack" or c.attack.is_empty():
-				continue
-			# Raise it as the blow is about to reach (as a player would watch the blade).
-			var gap: float = Vector2(c.x - game.hero.x, c.z - game.hero.z).length() - c.radius - cb.hero_radius()
-			var near: bool = gap <= float(c.attack.reach) + 0.35
-			var late: bool = c.act == "windup" and c.act_dur - c.act_t < 0.08 and near
-			if (late or (c.act == "strike" and not c.hit_done and near)) and not c.attack.has("perilous"):
-				guard = true
-				game.hero.yaw = atan2(c.x - game.hero.x, c.z - game.hero.z)
-			if best.has(c):
+		# Already in a fight: since creatures have to notice you first, a still squire could
+		# stand unnoticed beside one for the whole check.
+		preload("res://scripts/survival/combat/ai.gd").provoked(c, cb)
+		best[c] = [0, 0, 0, 0, "", ""]  # longest string, deflects in this string, all deflects, most in one, posture, broken
+		var t := 0.0
+		while t < 16.0 and cb.creatures.has(c):
+			var guard := false
+			if c.combo_deflects > best[c][1]:
+				best[c][2] += 1
+			best[c][1] = c.combo_deflects
+			best[c][3] = maxi(best[c][3], c.combo_deflects)
+			if c.state == "attack" and not c.attack.is_empty():
+				# Raise it as the blow is about to reach (as a player would watch the blade).
+				var gap: float = Vector2(c.x - game.hero.x, c.z - game.hero.z).length() - c.radius - cb.hero_radius()
+				var near: bool = gap <= float(c.attack.reach) + 0.35
+				var late: bool = c.act == "windup" and c.act_dur - c.act_t < 0.08 and near
+				if (late or (c.act == "strike" and not c.hit_done and near)) and not c.attack.has("perilous"):
+					guard = true
+					game.hero.yaw = atan2(c.x - game.hero.x, c.z - game.hero.z)
 				best[c][0] = maxi(best[c][0], c.combo_i + 1)
-		cb.script_input = {"block": guard}
-		game.hero.vitals.health = float(game.hero.vitals.get("health_max", 100.0))
-		await get_tree().process_frame
-		t += get_process_delta_time()
-	cb.script_input = {}
-	for c in best:
-		print("check strings: %-7s %-5s  longest string %d  deflected %d (most in one string %d)  posture %.0f/%.0f  broken %s" % [c.kind,
-			c.weapon(), best[c][0], best[c][2], best[c][3], float(c.posture), float(c.posture_max), str(c.broken)])
+			cb.script_input = {"block": guard}
+			game.hero.vitals.health = float(game.hero.vitals.get("health_max", 100.0))
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		cb.script_input = {}
+		best[c][4] = "%.0f/%.0f" % [float(c.posture), float(c.posture_max)]
+		best[c][5] = str(c.broken)
+		print("check strings: %-7s %-5s  longest string %d  deflected %d (most in one string %d)  posture %s  broken %s" % [c.kind,
+			c.weapon(), best[c][0], best[c][2], best[c][3], best[c][4], best[c][5]])
+		if cb.creatures.has(c):
+			cb.remove(c)
+		await _wait(0.5)
 	get_tree().quit()
 
 

@@ -475,6 +475,7 @@ void fragment() {
 			_body.material.set_shader_parameter("sky_col", Color(0.78, 0.66, 0.54))
 			_body.material.set_shader_parameter("ground_col", Color(0.3, 0.21, 0.15))
 			_body.material.set_shader_parameter("rim", 0.35)
+			_body.material.set_shader_parameter("in_world", 0.0)
 		_drive = BodyMM.Drive.new()
 
 		_cam = Camera3D.new()

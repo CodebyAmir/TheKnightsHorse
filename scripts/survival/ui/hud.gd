@@ -44,9 +44,9 @@ class Meter extends Control:
 	var pulse := 0.0
 	const COLS := {
 		"health": [Color("e0604a"), Color("b8352a")],
-		"stamina": [Color("8fc46a"), Color("5d9a45")],
+		"stamina": [Color("98cc68"), Color("4f8a3c")],
 		"food": [Color("e8b35a"), Color("c07a2a")],
-		"water": [Color("6ab4e0"), Color("3a7ab8")],
+		"water": [Color("70b8e4"), Color("2f6aa8")],
 		"horse": [Color("d9a55b"), Color("b07a38")],
 	}
 
@@ -76,7 +76,8 @@ class Meter extends Control:
 		_glyph(Vector2(9, size.y * 0.5))
 		var rect := Rect2(ix, 3, size.x - ix, size.y - 6)
 		var r := rect.size.y * 0.5
-		draw_style_box(K.flat(Color.WHITE if hc else K.TRACK, r), rect)
+		# A dark trough: on the old tan one an empty bar looked like part of the panel.
+		draw_style_box(K.flat(Color.WHITE if hc else Color("3b2c1d", 0.78), r), rect)
 		var c: Array = COLS.get(kind, COLS.health)
 		var top: Color = c[0]
 		var bot: Color = c[1]
@@ -85,7 +86,13 @@ class Meter extends Control:
 			top = top.lerp(Color("ff8c6a"), k * 0.6)
 		var w := (rect.size.x - 2.0) * shown
 		if w > 0.5:
-			K.grad_rrect(get_canvas_item(), Rect2(rect.position + Vector2(1, 1), Vector2(w, rect.size.y - 2.0)), [r - 1, r - 1 if shown > 0.98 else 0.0, r - 1 if shown > 0.98 else 0.0, r - 1], top, bot)
+			var fr := Rect2(rect.position + Vector2(1, 1), Vector2(w, rect.size.y - 2.0))
+			var rr := [r - 1, r - 1 if shown > 0.98 else 0.0, r - 1 if shown > 0.98 else 0.0, r - 1]
+			K.grad_rrect(get_canvas_item(), fr, rr, top, bot)
+			# A glint along the top, like a glazed bead.
+			if not hc and fr.size.x > 6.0:
+				var gl := Rect2(fr.position + Vector2(3, 1), Vector2(fr.size.x - 6.0, maxf(fr.size.y * 0.32, 1.0)))
+				draw_style_box(K.flat(Color(1, 1, 1, 0.22), gl.size.y * 0.5), gl)
 		var edge := K.flat(K.CLEAR, r, 2 if hc else 1, Color.BLACK if hc else K.EDGE)
 		edge.draw_center = false
 		draw_style_box(edge, rect)
@@ -204,7 +211,14 @@ class Compass extends Control:
 	func _draw() -> void:
 		var hc := K.contrast()
 		var rect := Rect2(Vector2(0, 6), Vector2(size.x, 26))
-		var bg := K.flat(Color.BLACK if hc else Color(K.DARK, 0.62), 13, 1, Color(K.GOLD, 0.5))
+		# A warm leather strap: the old see-through dark went slate grey against the sky.
+		var bg := K.grad_box(Color("4a3420", 0.9), Color("22170d", 0.92), 13, 1, Color(K.GOLD, 0.65))
+		bg.inner = Color(1, 0.9, 0.6, 0.08)
+		bg.shadow = 6
+		bg.shadow_color = Color(0.09, 0.05, 0.02, 0.3)
+		bg.shadow_y = 2
+		if hc:
+			bg = K.grad_box(Color.BLACK, Color.BLACK, 13, 1, Color(K.GOLD, 0.5))
 		draw_style_box(bg, rect)
 		# Plain capitals: the display face's E is an old uncial one that reads as a euro sign.
 		var f := K.font("bold")
@@ -277,6 +291,7 @@ class Hud extends CanvasLayer:
 	var _hotbar: HBoxContainer
 	var _slots: Array = []
 	var _hot_name: Kit.Rich
+	var _hot_box: PanelContainer
 	var _hot_name_t := 0.0
 	var _hot_version := -1
 	var _hot_sel := -1
@@ -286,6 +301,7 @@ class Hud extends CanvasLayer:
 	var _last_prompt := ""
 	var _compass: Compass
 	var _clock: Kit.Rich
+	var _clock_box: PanelContainer
 	var _last_clock := ""
 	var _goals: PanelContainer
 	var _goal_next: Kit.Rich
@@ -356,6 +372,16 @@ class Hud extends CanvasLayer:
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		return h
 
+	## A soft dark pill behind a line of loose text (the clock, the item in hand), so it
+	## reads over a white cloud as well as over a dark wood.
+	func _pill() -> PanelContainer:
+		var pc := PanelContainer.new()
+		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var hc := K.contrast()
+		var s := K.flat(Color.BLACK if hc else Color(K.DARK, 0.5), 999)
+		pc.add_theme_stylebox_override("panel", _pad(s, 14, 2, 14, 3))
+		return pc
+
 	func _dark_box(radius := 12.0, edge := Color(0, 0, 0, 0)) -> StyleBoxFlat:
 		var hc := K.contrast()
 		var s := K.flat(Color.BLACK if hc else Color(K.DARK, 0.86), radius, 2 if edge.a > 0.0 else 0, Color.WHITE if hc else edge)
@@ -415,8 +441,10 @@ class Hud extends CanvasLayer:
 			_slots.append(s)
 			_hotbar.add_child(s)
 		_hot_name = K.text("", 17, K.PARCH, {"font": "bold", "lh": 1.2, "shadow": Color(0, 0, 0, 0.7), "glows": K.soft_shadow(1.0, 1.0)})
-		_hot_name.modulate.a = 0.0
-		_root.add_child(_hot_name)
+		_hot_box = _pill()
+		_hot_box.modulate.a = 0.0
+		_hot_box.add_child(_hot_name)
+		_root.add_child(_hot_box)
 
 		# --- prompt
 		_prompt = Self_.PromptBox.new()
@@ -434,7 +462,9 @@ class Hud extends CanvasLayer:
 		_compass = Self_.Compass.new()
 		_root.add_child(_compass)
 		_clock = K.text("", 16, K.PARCH, {"font": "bold", "lh": 1.2, "shadow": Color(0, 0, 0, 0.75), "glows": K.soft_shadow(1.0, 1.0)})
-		_root.add_child(_clock)
+		_clock_box = _pill()
+		_clock_box.add_child(_clock)
+		_root.add_child(_clock_box)
 
 		# --- what next
 		_goals = PanelContainer.new()
@@ -557,17 +587,17 @@ class Hud extends CanvasLayer:
 		var hb := _hotbar.get_combined_minimum_size()
 		_hotbar.size = hb
 		_hotbar.position = Vector2(round((_size.x - hb.x) * 0.5), _size.y - m - hb.y)
-		var hn := _hot_name.get_combined_minimum_size()
-		_hot_name.size = hn
-		_hot_name.position = Vector2(round((_size.x - hn.x) * 0.5), _hotbar.position.y - hn.y - 4)
+		var hn := _hot_box.get_combined_minimum_size()
+		_hot_box.size = hn
+		_hot_box.position = Vector2(round((_size.x - hn.x) * 0.5), _hotbar.position.y - hn.y - 4)
 		var ps := _prompt.get_combined_minimum_size()
 		_prompt.size = ps
 		_prompt.position = Vector2(round((_size.x - ps.x) * 0.5), _hotbar.position.y - ps.y - 34)
 		_compass.size = _compass.custom_minimum_size
 		_compass.position = Vector2(round((_size.x - _compass.size.x) * 0.5), 12)
-		var cs := _clock.get_combined_minimum_size()
-		_clock.size = cs
-		_clock.position = Vector2(round((_size.x - cs.x) * 0.5), _compass.position.y + 62)
+		var cs := _clock_box.get_combined_minimum_size()
+		_clock_box.size = cs
+		_clock_box.position = Vector2(round((_size.x - cs.x) * 0.5), _compass.position.y + 58)
 		var gs := _goals.get_combined_minimum_size()
 		_goals.size = Vector2(maxf(gs.x, 300), gs.y)
 		_goals.position = Vector2(_size.x - m - _goals.size.x, m)
@@ -830,7 +860,7 @@ class Hud extends CanvasLayer:
 			m.tick(dt)
 		if _hot_name_t > 0.0:
 			_hot_name_t -= dt
-			_hot_name.modulate.a = clampf(_hot_name_t / 0.4, 0.0, 1.0)
+			_hot_box.modulate.a = clampf(_hot_name_t / 0.4, 0.0, 1.0)
 		for i in range(_toasts.size() - 1, -1, -1):
 			var t: Dictionary = _toasts[i]
 			t.age += dt

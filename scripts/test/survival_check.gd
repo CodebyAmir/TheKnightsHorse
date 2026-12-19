@@ -4,6 +4,7 @@
 # Checks:
 #   look    a new game, then a picture from each region (and one at night at home)
 #   spot    pictures all round one place: --at=x,z (and --hour=h)
+#   creator the character creator: a few presets and tabs, then Begin and the squire at home
 extends Node
 
 var game
@@ -29,6 +30,8 @@ func _ready() -> void:
 			_fps()
 		"fight":
 			_fight()
+		"creator":
+			_creator()
 		"title":
 			await _wait(3.0)
 			await _shot("title")
@@ -182,3 +185,21 @@ func _report(label: String) -> void:
 		print("    %-5s %-6s hp %5.1f/%5.1f  state %-8s  %5.1f m away  feet %+.2f m off the ground" % [c.kind,
 			"alive" if c.alive() else "dead", float(c.vitals.health), float(c.vitals.health_max), str(c.state),
 			Vector2(c.x - hp.x, c.z - hp.z).length(), float(c.y) - gy])
+
+
+func _creator() -> void:
+	await _wait(1.5)
+	game.menus.show_naming()
+	await _wait(3.5)
+	await _shot("creator_start")
+	var c = game.creator
+	# [preset, tab, label]
+	for step in [[1, "head", "face"], [1, "eyes", "eyes"], [5, "hair", "hair"], [6, "skin", "paint"], [2, "start", "hob"]]:
+		c._pick_preset(int(step[0]))
+		c._set_tab(str(step[1]))
+		await _wait(1.6)
+		await _shot("creator_" + str(step[2]))
+	c._finish()
+	await _wait(4.0)
+	await _shot("creator_world")
+	get_tree().quit()

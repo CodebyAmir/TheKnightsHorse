@@ -308,6 +308,7 @@ func _bake_all() -> void:
 	_bake_water()
 	if not args.has("--skip-music"):
 		_bake_music()
+	_bake_combat()
 
 
 func _bake_horse() -> void:
@@ -667,6 +668,45 @@ func _stream_loop(name: String, seconds: float, peak: float, layers: Array, bubb
 			at += 0.02 + 0.05 * rng.randf()
 			done += 1
 	_save(name, peak, false)
+
+
+## The posture fight: deflect, the perilous warning, deathblow, a broken posture. Baked last,
+## with their own seed, so nothing above changes when these do.
+func _bake_combat() -> void:
+	rng.seed = 7041
+	# Deflect: a bright ring of steel on steel, a hiss of sparks, and the weight behind it.
+	for v in 3:
+		_begin()
+		var base := 1650.0 + 260.0 * v
+		for part in [[1.0, 0.11, 0.55], [1.51, 0.08, 0.5], [2.33, 0.06, 0.42], [3.07, 0.045, 0.34], [4.12, 0.03, 0.26]]:
+			tone({"type": "sine", "f0": base * part[0], "dur": part[2], "gain": part[1], "vibrato": 3.0, "vib_rate": 9.0})
+		tone({"type": "square", "f0": base * 0.5, "dur": 0.08, "gain": 0.05, "filter": 5000.0})
+		noise(0.07, {"type": "highpass", "freq": 4200.0, "gain": 0.26})
+		noise(0.22, {"type": "bandpass", "freq": 6500.0, "freq_end": 3000.0, "q": 1.5, "gain": 0.07, "delay": 0.02})
+		tone({"f0": 150.0, "f1": 70.0, "dur": 0.12, "gain": 0.25})
+		_save("deflect_%d" % v, 0.75)
+	# The warning: a low gong and a rising rasp, with a hard bright edge on top.
+	_begin()
+	tone({"type": "sine", "f0": 98.0, "f1": 90.0, "dur": 1.1, "gain": 0.32})
+	tone({"type": "sine", "f0": 196.0, "f1": 182.0, "dur": 0.8, "gain": 0.12})
+	tone({"type": "triangle", "f0": 1318.5, "dur": 0.55, "gain": 0.06, "vibrato": 12.0, "vib_rate": 11.0})
+	tone({"type": "sawtooth", "f0": 220.0, "f1": 440.0, "dur": 0.32, "gain": 0.06, "filter": 1600.0})
+	noise(0.35, {"type": "bandpass", "freq": 600.0, "freq_end": 3200.0, "q": 2.0, "gain": 0.12, "attack": 0.18, "decay": 0.35})
+	_save("perilous", 0.7)
+	# Deathblow: a dark, heavy hit, a metallic undertone, and the air going out of something.
+	_begin()
+	tone({"f0": 90.0, "f1": 32.0, "dur": 0.5, "gain": 0.6})
+	noise(0.2, {"type": "lowpass", "freq": 420.0, "gain": 0.45})
+	_clank(0.8, 520.0)
+	noise(0.6, {"type": "bandpass", "freq": 900.0, "freq_end": 240.0, "q": 0.9, "gain": 0.1, "attack": 0.05, "decay": 0.6, "delay": 0.08})
+	_save("deathblow", 0.9)
+	# Posture broken: a crack, a stagger of low notes.
+	_begin()
+	noise(0.08, {"type": "bandpass", "freq": 1300.0, "q": 1.1, "gain": 0.5})
+	_clank(0.6, 700.0)
+	tone({"type": "sawtooth", "f0": 180.0, "f1": 95.0, "dur": 0.4, "gain": 0.1, "filter": 900.0, "delay": 0.03})
+	tone({"f0": 110.0, "f1": 50.0, "dur": 0.3, "gain": 0.35})
+	_save("posture_break", 0.8)
 
 
 func _bake_water() -> void:

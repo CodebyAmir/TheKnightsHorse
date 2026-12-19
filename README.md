@@ -36,6 +36,41 @@ take one from Releases, or run it from the Godot editor.
 A day and a night take 20 minutes together. Nights are dark, wolves are bolder, and a torch
 helps.
 
+## Your squire
+
+New Game opens the character creator: a small lamplit tent with your squire on a turntable.
+Start from one of eight faces (Wren, Rowan, Hob, Tamsin, Bram, Elsie, Corin, Fen) or roll the
+dice, then shape the rest:
+
+- **Head**: width, height, depth, face length, forehead, brow ridge, cheekbones, cheeks, jaw,
+  chin, ears (pointed if you like), and the years on the face.
+- **Eyes & brows**: colour, iris and pupil, size, spacing, height, tilt, depth; four brow
+  shapes with thickness, height and colour; eyeliner and eye shadow.
+- **Nose & mouth**: length, width, height, bridge, tip; mouth width, lips, height, lip colour.
+- **Hair**: eight styles (bare included), sixteen colours, four beards, stubble.
+- **Skin & paint**: twelve skin tones, freckles, blush, six kinds of face paint, five scars.
+- **Height**, on the Start tab.
+
+Drag the squire to turn them round, use the wheel to look closer (right stick on a pad);
+PageUp/PageDown or the shoulder buttons change tab. The look is kept in the save, and
+"Change Your Look" in the pause menu opens the creator again in the middle of a life.
+
+## Fighting
+
+It is a fight of posture, not of breath (nothing in a fight costs stamina). Everyone, the
+squire included, has a posture bar that fills with blows and drains when left alone; the more
+hurt someone is, the slower it drains. When it is full it breaks.
+
+- **Deflect**: raise the guard just as a blow lands. No harm to you, and the attacker's posture
+  takes it. Mashing the key shortens the window.
+- **Guard**: holding it stops the blow but fills your own posture. Full, your guard breaks.
+- **Deathblow**: a broken enemy shows a red mark; attack to finish it. Something that has not
+  noticed you can be finished the same way from behind. The bear takes two.
+- **Perilous moves** (a red warning over the head) cannot be guarded: dodge into a thrust or a
+  boar's charge to stamp it down, jump a sweep, and get out of the way of a grab.
+- Brigands guard too, and a brigand who has taken three blows on its guard deflects the third
+  and hits back. Mix in a heavy blow.
+
 ## Controls
 
 The keys move you as seen from the camera. The mouse turns the view; hold Alt for a pointer.
@@ -46,10 +81,10 @@ drag with the mouse buttons).
 | --- | --- |
 | W A S D | Move (forward, left, back, right of the view) |
 | Mouse | Look around |
-| Left mouse | Attack / use the tool in hand (hold for a heavy blow) |
-| Right mouse | Block (raise it just in time to parry) |
+| Left mouse | Attack / use the tool in hand (hold for a heavy blow); deathblow on a red mark |
+| Right mouse | Guard (raise it just as a blow lands to deflect it) |
 | Middle mouse or T | Lock on to an enemy |
-| Ctrl or V | Dodge roll |
+| Ctrl or V | Dodge: a quick step when locked on, a roll when not; into a thrust, the counter |
 | Space | Jump |
 | Shift | Sprint, or gallop in the saddle (uses stamina) |
 | Z | Walk |
@@ -98,8 +133,15 @@ The result is a single file, `build\TheKnightsHorse.exe`, that can be copied any
 - `scripts\survival\world`: the land, its regions, rivers and paths (`land.gd`); the ground,
   water and sky; where trees, rocks and plants grow (`nodes.gd`), how they are drawn and how a
   tree falls (`nature.gd`); the grass (`grass.gd`).
-- `scripts\survival\hero`: Wren, Pudding and the camera. `scripts\survival\combat`: blows,
-  blocks and dodges, the creatures, their AI, spawning, camps and raids.
+- `scripts\survival\hero`: Wren, Pudding and the camera, and how the squire looks
+  (`looks.gd`: the creator's palettes, presets and choices). `scripts\survival\ui\creator.gd`
+  is the character creator. `scripts\survival\combat`: blows, blocks and dodges, the
+  creatures, their AI, spawning, camps and raids.
+- The people are sculpted in code by `scripts\actors\hero_model.gd` and kept in
+  `models\chars\*.res`; the creator's squire comes in pieces (body, a head with 26 shape
+  keys, each hairstyle and beard) and is painted by `shaders\hero.gdshader` (eyes, brows,
+  make-up, freckles, paint, scars). After changing the model file, run
+  `"$G" --headless --path . --script res://tools/build_chars.gd -- --only=hero`.
 - `scripts\survival`: items, inventory, gathering, crafting, building, needs, saves, and Sir
   Osric's lines at home (`lines_home.gd`). `scripts\survival\ui`: HUD, menus and screens.
 - `scripts\core`: input, audio, settings, window. `scripts\gfx`: the sculpting tools and
@@ -138,6 +180,7 @@ or settings:
 - `fight`: one of each creature round Wren in the Greenwood; prints what each does, then Wren
   fights.
 - `title`: a picture of the title screen.
+- `creator`: pictures of the character creator on a few faces and tabs, then the squire at home.
 
 Developer switches for a normal run: `--perf` prints the frame rate every few seconds,
 `--no-grass` and `--perf-bare` leave out the grass or all the plants, and

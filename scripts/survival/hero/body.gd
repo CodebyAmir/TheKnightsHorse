@@ -135,6 +135,93 @@ const ACTIONS := {
 		[0.66, {"y": -0.26, "pitch": 6.283, "sp_lean": 0.3, "ch_lean": 0.2, "nod": 0.15, "l_fwd": 0.6, "r_fwd": 0.6, "l_elb": 1.0, "r_elb": 1.0, "l_out": 0.5, "r_out": 0.5,
 			"ll_fwd": 1.1, "rl_fwd": 0.2, "ll_knee": 1.6, "rl_knee": 0.9, "ll_ank": -0.2, "rl_ank": 0.4}, "out"],
 		[1.0, {"pitch": 6.283}, "io"]]},
+	# ---- the posture fight: quick steps instead of a roll when squared up to someone, the
+	# snap of a deflect, the deathblow, and the stamp on a thrust (the counter).
+	# A step to the body's left (mirror it for the right). The way it goes is the controller's
+	# business; the body only dips, shifts its weight and keeps its guard.
+	"step_side": {"dur": 0.42, "lock": "all", "safe": [0.0, 0.6], "snap": 34.0, "keys": [
+		[0.0, {}],
+		[0.18, {"y": -0.12, "x": 0.06, "roll": -0.12, "sp_side": 0.1, "ch_side": 0.08, "tilt": -0.1, "@guard": 0.7,
+			"ll_out": 0.42, "ll_knee": 0.55, "ll_fwd": 0.25, "rl_out": -0.05, "rl_knee": 0.5, "rl_fwd": -0.1, "ll_ank": 0.1, "rl_ank": 0.2}, "out"],
+		[0.55, {"y": -0.1, "x": -0.02, "roll": 0.08, "sp_side": -0.06, "ch_side": -0.05, "@guard": 0.7,
+			"ll_out": 0.12, "ll_knee": 0.45, "ll_fwd": 0.2, "rl_out": 0.25, "rl_knee": 0.4, "rl_fwd": 0.05}, "io"],
+		[1.0, {}, "io"]]},
+	"step_back": {"dur": 0.44, "lock": "all", "safe": [0.0, 0.6], "snap": 34.0, "keys": [
+		[0.0, {}],
+		[0.2, {"y": -0.14, "z": -0.05, "sp_lean": 0.22, "ch_lean": 0.12, "nod": -0.2, "@guard": 0.7,
+			"ll_fwd": 0.55, "ll_knee": 0.7, "rl_fwd": -0.45, "rl_knee": 0.55, "ll_ank": -0.15, "rl_ank": 0.45}, "out"],
+		[0.6, {"y": -0.1, "sp_lean": 0.12, "ch_lean": 0.06, "@guard": 0.7, "ll_fwd": 0.3, "ll_knee": 0.4, "rl_fwd": -0.1, "rl_knee": 0.45}, "io"],
+		[1.0, {}, "io"]]},
+	"step_fwd": {"dur": 0.42, "lock": "all", "safe": [0.0, 0.6], "snap": 34.0, "keys": [
+		[0.0, {}],
+		[0.2, {"y": -0.14, "z": 0.04, "sp_lean": 0.35, "ch_lean": 0.2, "nod": -0.25, "@guard": 0.6,
+			"ll_fwd": 0.85, "ll_knee": 0.75, "rl_fwd": -0.55, "rl_knee": 0.35, "ll_ank": -0.2, "rl_ank": 0.5}, "out"],
+		[0.6, {"y": -0.1, "sp_lean": 0.18, "ch_lean": 0.1, "@guard": 0.6, "ll_fwd": 0.4, "ll_knee": 0.4, "rl_fwd": -0.2, "rl_knee": 0.35}, "io"],
+		[1.0, {}, "io"]]},
+	# The guard snaps out to meet the blade: a sharp turn of the shoulders, then back.
+	"deflect": {"dur": 0.3, "lock": "none", "snap": 44.0, "keys": [
+		[0.0, {"@guard": 1.0}],
+		[0.25, {"@guard": 1.0, "ch_twist": 0.32, "sp_twist": 0.1, "ch_lean": 0.14, "nod": 0.2, "y": -0.09, "lc_up": 0.12, "rc_up": 0.12}, "snap"],
+		[1.0, {"@guard": 1.0}, "io"]]},
+	# Finishing a broken enemy: a step in, the free hand on their shoulder, one straight thrust,
+	# a moment's hold, and out. Nothing lands on you while you do it.
+	"deathblow": {"dur": 1.25, "hit": 0.38, "lock": "all", "safe": [0.0, 1.0], "snap": 26.0,
+		"move": [[0.18, 0.15], [0.38, 0.6], [0.66, 0.62], [1.0, 0.25]], "keys": [
+		[0.0, {}],
+		[0.22, {"r_fwd": -0.45, "r_out": 0.22, "r_elb": 2.0, "r_wr": 1.45, "r_rot": 0.0, "r_grip": 1.0, "ch_twist": -0.55, "sp_twist": -0.22,
+			"l_fwd": 1.15, "l_out": 0.2, "l_elb": 0.45, "l_grip": 0.6, "y": -0.1, "sp_lean": 0.12, "nod": 0.1,
+			"ll_fwd": 0.45, "ll_knee": 0.5, "rl_fwd": -0.35, "rl_knee": 0.35}, "out"],
+		[0.36, {"r_fwd": 1.42, "r_out": -0.12, "r_elb": 0.12, "r_wr": 1.5, "r_grip": 1.0, "ch_twist": 0.45, "sp_twist": 0.2, "ch_lean": 0.2, "sp_lean": 0.25,
+			"l_fwd": 0.95, "l_out": 0.35, "l_elb": 1.25, "l_grip": 1.0, "y": -0.15, "nod": 0.05,
+			"ll_fwd": 0.78, "ll_knee": 0.78, "rl_fwd": -0.55, "rl_knee": 0.25, "ll_ank": -0.2, "rl_ank": 0.3}, "in"],
+		[0.62, {"r_fwd": 1.36, "r_out": -0.1, "r_elb": 0.18, "r_wr": 1.45, "r_grip": 1.0, "ch_twist": 0.52, "sp_twist": 0.22, "ch_lean": 0.24, "sp_lean": 0.28,
+			"l_fwd": 0.9, "l_out": 0.35, "l_elb": 1.3, "l_grip": 1.0, "y": -0.17, "nod": 0.12,
+			"ll_fwd": 0.8, "ll_knee": 0.82, "rl_fwd": -0.55, "rl_knee": 0.28, "ll_ank": -0.2, "rl_ank": 0.3}, "lin"],
+		[0.8, {"r_fwd": 0.35, "r_out": 0.65, "r_elb": 1.1, "r_wr": 0.6, "r_grip": 1.0, "ch_twist": -0.2, "sp_lean": 0.05,
+			"l_fwd": 0.35, "l_out": 0.3, "l_elb": 0.6, "y": -0.08, "ll_fwd": 0.3, "ll_knee": 0.35, "rl_fwd": -0.1, "rl_knee": 0.3}, "io"],
+		[1.0, {}, "io"]]},
+	# Stepping into a thrust and stamping it flat: knee up, then down hard on the blade or the snout.
+	"mikiri": {"dur": 0.8, "hit": 0.42, "lock": "all", "safe": [0.0, 0.8], "snap": 30.0,
+		"move": [[0.15, 0.1], [0.42, 0.6], [1.0, 0.65]], "keys": [
+		[0.0, {}],
+		[0.26, {"y": 0.04, "rl_fwd": 1.45, "rl_knee": 1.7, "rl_ank": -0.2, "ll_fwd": -0.1, "ll_knee": 0.15, "sp_lean": -0.1, "ch_lean": -0.05,
+			"l_fwd": 0.8, "l_out": 0.75, "l_elb": 0.5, "r_fwd": 0.6, "r_out": 0.8, "r_elb": 0.7, "nod": 0.25}, "out"],
+		[0.42, {"y": -0.16, "rl_fwd": 0.45, "rl_knee": 0.35, "rl_ank": 0.1, "ll_fwd": -0.35, "ll_knee": 0.55, "sp_lean": 0.3, "ch_lean": 0.18,
+			"l_fwd": 0.4, "l_out": 0.9, "l_elb": 0.4, "r_fwd": 0.9, "r_out": 0.5, "r_elb": 1.0, "nod": 0.45}, "in"],
+		[0.6, {"y": -0.15, "rl_fwd": 0.45, "rl_knee": 0.4, "ll_fwd": -0.3, "ll_knee": 0.5, "sp_lean": 0.28, "ch_lean": 0.16,
+			"l_fwd": 0.45, "l_out": 0.85, "l_elb": 0.45, "r_fwd": 0.85, "r_out": 0.5, "r_elb": 1.05, "nod": 0.4}, "out"],
+		[1.0, {}, "io"]]},
+	# A brigand's stab: blade drawn back to the hip, then everything behind one straight line.
+	"thrust": {"dur": 1.0, "hit": 0.56, "lock": "all", "snap": 26.0, "move": [[0.42, -0.05], [0.58, 0.65], [1.0, 0.72]], "keys": [
+		[0.0, {}],
+		[0.4, {"r_fwd": -0.45, "r_out": 0.2, "r_elb": 2.0, "r_wr": 1.45, "r_grip": 1.0, "ch_twist": -0.6, "sp_twist": -0.25, "sp_lean": -0.05,
+			"l_fwd": 0.9, "l_out": 0.25, "l_elb": 0.7, "y": -0.12, "ll_fwd": 0.5, "ll_knee": 0.55, "rl_fwd": -0.4, "rl_knee": 0.4}, "out"],
+		[0.5, {"r_fwd": -0.5, "r_out": 0.22, "r_elb": 2.05, "r_wr": 1.45, "r_grip": 1.0, "ch_twist": -0.65, "sp_twist": -0.28, "sp_lean": -0.06,
+			"l_fwd": 0.95, "l_out": 0.25, "l_elb": 0.7, "y": -0.13, "ll_fwd": 0.52, "ll_knee": 0.58, "rl_fwd": -0.42, "rl_knee": 0.42}, "lin"],
+		[0.58, {"r_fwd": 1.45, "r_out": -0.1, "r_elb": 0.08, "r_wr": 1.52, "r_grip": 1.0, "ch_twist": 0.45, "sp_twist": 0.2, "sp_lean": 0.3, "ch_lean": 0.2,
+			"l_fwd": 0.2, "l_out": 0.5, "l_elb": 0.5, "y": -0.18, "ll_fwd": 0.85, "ll_knee": 0.8, "rl_fwd": -0.6, "rl_knee": 0.22, "ll_ank": -0.2, "rl_ank": 0.35}, "in"],
+		[0.8, {"r_fwd": 1.35, "r_out": -0.05, "r_elb": 0.15, "r_wr": 1.45, "r_grip": 1.0, "ch_twist": 0.4, "sp_twist": 0.18, "sp_lean": 0.25, "ch_lean": 0.18,
+			"l_fwd": 0.2, "l_out": 0.5, "l_elb": 0.5, "y": -0.16, "ll_fwd": 0.8, "ll_knee": 0.75, "rl_fwd": -0.55, "rl_knee": 0.25}, "out"],
+		[1.0, {}, "io"]]},
+	# A low sweep at the shins: down on bent knees, the club wound round to the right, then across.
+	"sweep": {"dur": 1.0, "hit": 0.55, "lock": "all", "snap": 24.0, "move": [[0.45, 0.0], [0.6, 0.35], [1.0, 0.4]], "keys": [
+		[0.0, {}],
+		[0.42, {"r_fwd": 0.55, "r_out": 1.45, "r_elb": 0.55, "r_wr": 0.9, "r_rot": 0.5, "r_grip": 1.0, "ch_twist": -0.95, "sp_twist": -0.4, "sp_lean": 0.25, "ch_lean": 0.2,
+			"l_fwd": 0.6, "l_out": 0.55, "l_elb": 0.6, "y": -0.26, "ll_fwd": 0.7, "ll_knee": 1.0, "rl_fwd": -0.15, "rl_knee": 0.9, "ll_ank": -0.3, "rl_ank": 0.2}, "out"],
+		[0.55, {"r_fwd": 0.7, "r_out": -0.75, "r_elb": 0.2, "r_wr": 0.95, "r_rot": -0.4, "r_grip": 1.0, "ch_twist": 0.7, "sp_twist": 0.3, "sp_lean": 0.35, "ch_lean": 0.25,
+			"l_fwd": 0.3, "l_out": 0.8, "l_elb": 0.4, "y": -0.3, "ll_fwd": 0.75, "ll_knee": 1.05, "rl_fwd": -0.2, "rl_knee": 0.95, "ll_ank": -0.3, "rl_ank": 0.2}, "in"],
+		[0.72, {"r_fwd": 0.6, "r_out": -1.05, "r_elb": 0.3, "r_wr": 0.9, "r_rot": -0.45, "r_grip": 1.0, "ch_twist": 0.85, "sp_twist": 0.32, "sp_lean": 0.3, "ch_lean": 0.22,
+			"l_fwd": 0.3, "l_out": 0.8, "l_elb": 0.45, "y": -0.28, "ll_fwd": 0.72, "ll_knee": 1.0, "rl_fwd": -0.2, "rl_knee": 0.9}, "out"],
+		[1.0, {}, "io"]]},
+	# Posture broken: reeling, then down on one knee, head hanging, wide open. Held until replaced.
+	"broken": {"dur": 1.0, "lock": "all", "loop": true, "snap": 16.0, "move": [[0.0, 0.0], [0.3, -0.45], [1.0, -0.5]], "keys": [
+		[0.0, {}],
+		[0.15, {"ch_lean": -0.5, "sp_lean": -0.3, "nod": -0.5, "l_fwd": 1.3, "l_out": 1.0, "r_fwd": 1.1, "r_out": 1.1, "l_elb": 0.4, "r_elb": 0.4,
+			"y": -0.05, "ll_fwd": 0.4, "rl_fwd": -0.5}, "snap"],
+		[0.5, {"y": -0.4, "ll_fwd": 1.35, "ll_knee": 1.55, "ll_ank": 0.2, "rl_fwd": -0.25, "rl_knee": 2.1, "rl_ank": 0.7, "sp_lean": 0.35, "ch_lean": 0.3, "nod": 0.55,
+			"r_fwd": 0.25, "r_out": 0.25, "r_elb": 0.35, "l_fwd": 0.55, "l_out": 0.2, "l_elb": 1.0, "l_grip": 0.3}, "io"],
+		[1.0, {"y": -0.42, "ll_fwd": 1.38, "ll_knee": 1.6, "ll_ank": 0.2, "rl_fwd": -0.22, "rl_knee": 2.15, "rl_ank": 0.72, "sp_lean": 0.38, "ch_lean": 0.32, "nod": 0.6,
+			"r_fwd": 0.22, "r_out": 0.25, "r_elb": 0.35, "l_fwd": 0.6, "l_out": 0.2, "l_elb": 1.05, "l_grip": 0.3}, "out"]]},
 	# ---- taking hits
 	"hit_light": {"dur": 0.38, "lock": "none", "snap": 34.0, "keys": [
 		[0.0, {}],
@@ -394,6 +481,13 @@ class Body:
 
 	static var _flame_mat: StandardMaterial3D
 
+	## The creator's squire ("custom"): its own material (shaders/hero.gdshader, which paints
+	## the face), and the pieces worn over the body: "head", "hair", "beard" (MeshInstance3Ds
+	## on the same skeleton). morphs: the face's shape keys as set (name -> -1..1).
+	var material: ShaderMaterial
+	var parts := {}
+	var morphs := {}
+
 	func _init(look_id := "squire", mesh: Mesh = null) -> void:
 		pose.resize(N_CH)
 		target.resize(N_CH)
@@ -415,11 +509,49 @@ class Body:
 		rig = RigM.Rig.new(root)
 		for b: Array in HeroModel.BONES:
 			rig.bone(b[0], joints[b[0]], b[1])
-		var m := mesh if mesh != null else HeroModel.mesh_for(look_id)
-		rig.attach(m, HorseM.skin_material())
+		if look_id == "custom" and mesh == null and HeroModel.custom_baked():
+			material = ShaderMaterial.new()
+			material.shader = load("res://shaders/hero.gdshader")
+			rig.attach(HeroModel.custom_part("body"), material)
+			set_part("head", HeroModel.custom_part("head"))
+		else:
+			var m := mesh if mesh != null else HeroModel.mesh_for("squire" if look_id == "custom" else look_id)
+			rig.attach(m, HorseM.skin_material())
 		_stand_pose(target)
 		pose = target.duplicate()
 		_apply()
+
+	# ------------------------------------------------------------------ the creator's pieces
+
+	## Wear `m` as the piece `slot` ("head", "hair", "beard"); null takes it off.
+	func set_part(slot: String, m: Mesh) -> void:
+		if parts.has(slot):
+			var old: Node3D = parts[slot]
+			old.queue_free() if old.is_inside_tree() else old.free()
+			parts.erase(slot)
+		if m == null or rig.mesh == null:
+			return
+		var mi := MeshInstance3D.new()
+		mi.name = slot.capitalize()
+		mi.mesh = m
+		mi.material_override = material if material != null else HorseM.skin_material()
+		mi.skin = rig.mesh.skin
+		rig.skel.add_child(mi)
+		mi.skeleton = NodePath("..")
+		mi.custom_aabb = m.get_aabb().grow(1.6)
+		parts[slot] = mi
+		for k: String in morphs:
+			var i := mi.find_blend_shape_by_name(StringName(k))
+			if i >= 0:
+				mi.set_blend_shape_value(i, morphs[k])
+
+	## Set one of the face's shape keys (HeroModel.MORPHS) on every piece that has it.
+	func set_morph(key: String, w: float) -> void:
+		morphs[key] = w
+		for mi: MeshInstance3D in parts.values():
+			var i := mi.find_blend_shape_by_name(StringName(key))
+			if i >= 0:
+				mi.set_blend_shape_value(i, w)
 
 	# ------------------------------------------------------------------ held things
 

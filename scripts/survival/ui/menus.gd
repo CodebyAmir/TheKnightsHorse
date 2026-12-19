@@ -13,7 +13,8 @@
 #   "ledger"   choosing the squire's name  "failed"  You fell (death)
 #   "credits"  survival credits
 # Handlers (Callables, no arguments): continue_game, new_game (read chosen_name),
-# resume, respawn, to_title, save_now.
+# resume, respawn, to_title, save_now; and, when given, create (opens the character
+# creator in place of the naming screen) and edit_look (the pause menu's "Change your look").
 extends RefCounted
 
 const MenusM = preload("res://scripts/ui/menus.gd")
@@ -71,6 +72,10 @@ class SurvivalMenus extends MenusM.Menus:
 		super(handlers)
 
 	func show_naming() -> void:
+		if _on.has("create"):
+			Audio.ui_click()
+			_call("create")
+			return
 		_stack = ["title", "ledger"]
 		_render()
 
@@ -209,6 +214,10 @@ class SurvivalMenus extends MenusM.Menus:
 		_button(list, "resume", "Resume", func():
 			Audio.ui_click()
 			_call("resume"), {"primary": true, "def": true})
+		if _on.has("edit_look"):
+			_button(list, "look", "Change Your Look", func():
+				Audio.ui_click()
+				_call("edit_look"), {"sub": "Same squire, new face"})
 		_button(list, "help", "How to Play", func(): _push("help"))
 		_button(list, "settings", "Settings", func(): _push("settings"))
 		_button(list, "quit", "Save and Quit to Title", func():
@@ -325,6 +334,7 @@ class SurvivalMenus extends MenusM.Menus:
 		var c1 := _card("The idea")
 		add_p.call(c1[1], "You are Sir Osric’s [b]squire[/b]. [b]Pudding[/b] the horse carries you and your loads. Sir Osric has retired and supervises.")
 		add_p.call(c1[1], "Ride out, gather, bring it home, craft better tools, build a homestead that lasts the night. Then do it again, further out.")
+		add_p.call(c1[1], "Tired of your face? [b]Change Your Look[/b] in the pause menu. Sir Osric will not notice. Pudding will.")
 		var c2 := _card("Staying alive")
 		add_li.call(c2[1], "[b]Hunger[/b] and [b]thirst[/b] fall all the time. Eat (cooked food is better), drink at a river or a well. Fed and watered, you heal.")
 		add_li.call(c2[1], "[b]Night[/b] is dark and the wolves come out. Sleep in a bed to skip it; it also saves and sets where you wake.")
@@ -337,6 +347,23 @@ class SurvivalMenus extends MenusM.Menus:
 			c[0].size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			c[0].custom_minimum_size.x = 100
 			grid.add_child(c[0])
+		body.add_child(_gap(12))
+		var fight := _card("Fighting")
+		body.add_child(fight[0])
+		var fg := _hbox(12)
+		fight[1].add_child(fg)
+		var f1 := VBoxContainer.new()
+		var f2 := VBoxContainer.new()
+		for v in [f1, f2]:
+			v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			fg.add_child(v)
+		add_li.call(f1, "Everyone has a [b]posture[/b] bar. Blows fill it; it drains when left alone. Full, it [b]breaks[/b], and they are wide open.")
+		add_li.call(f1, "Press %s [b]just as a blow lands[/b] to [b]deflect[/b] it: no harm to you, and their posture takes it instead. Mashing the key makes the timing harder, not easier." % kb.call("block"))
+		add_li.call(f1, "Holding the guard stops the blow but fills [i]your[/i] posture. Full, your guard breaks and you reel. Holding it also lets your posture settle faster.")
+		add_li.call(f2, "A red mark on a broken enemy means a [b]deathblow[/b]: press %s. Creep up behind something that has not seen you and you can do the same. The bear needs two." % kb.call("attack"))
+		add_li.call(f2, "A [b]red warning[/b] over a head means no guard will stop what comes next. A [b]thrust[/b] or a charge: dodge [i]into[/i] it to stamp it down. A [b]sweep[/b]: jump it. A grab: get out of the way.")
+		add_li.call(f2, "Locked on (%s), %s is a quick step the way you push. Hurt enemies steady slower: wear them down, then break them." % [kb.call("lock_on"), kb.call("dodge")])
 		body.add_child(_gap(12))
 		var controls := _card("Controls")
 		body.add_child(controls[0])
@@ -364,8 +391,8 @@ class SurvivalMenus extends MenusM.Menus:
 			line.call("%s %s %s %s" % [kb.call("forward"), kb.call("left"), kb.call("back"), kb.call("right")], "Move")
 			line.call("[kbd]Mouse[/kbd]", "Look around")
 		line.call(kb.call("attack"), "Attack / chop / mine / eat")
-		line.call(kb.call("block"), "Block")
-		line.call(kb.call("dodge"), "Roll")
+		line.call(kb.call("block"), "Guard (tap in time to deflect)")
+		line.call(kb.call("dodge"), "Dodge (a step when locked on)")
 		line.call(kb.call("jump"), "Jump")
 		line.call(kb.call("gallop"), "Run / gallop")
 		line.call(kb.call("interact"), "Pick up, use, talk (hold: repair)")

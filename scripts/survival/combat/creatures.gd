@@ -25,10 +25,14 @@ const HumanoidM = preload("res://scripts/actors/humanoid.gd")
 const Models = preload("res://scripts/actors/creature_models.gd")
 
 ## What each kind is. Speeds in m/s, times in seconds, damage in health points.
-## attacks: the moves it knows (see Attack fields in ai.gd).
+## posture: how much it can take on its guard and in blows before it breaks open for a
+## deathblow; lives: deathblows it takes to finish (the bear needs two).
+## attacks: the moves it knows (see Attack fields in ai.gd). "perilous" marks the ones that
+## cannot be blocked or deflected, with a red warning over the head: "thrust" (step into it
+## to stamp it down), "sweep" (jump it), "grab" (get out of the way).
 const STATS := {
 	"wolf": {
-		"name": "Grey wolf", "hp": 55.0, "poise": 18.0, "radius": 0.42, "height": 1.05, "size": "small", "mass": 1.0,
+		"name": "Grey wolf", "hp": 55.0, "poise": 18.0, "posture": 45.0, "lives": 1, "radius": 0.42, "height": 1.05, "size": "small", "mass": 1.0,
 		"walk": 1.6, "trot": 4.2, "run": 8.4, "turn": 8.0, "accel": 16.0, "faction": "wild",
 		"sight": 24.0, "fov": 150.0, "stagger": 0.9, "loot": "wolf",
 		"attacks": [
@@ -37,35 +41,37 @@ const STATS := {
 		],
 	},
 	"boar": {
-		"name": "Wild boar", "hp": 100.0, "poise": 40.0, "radius": 0.55, "height": 1.0, "size": "medium", "mass": 1.6,
+		"name": "Wild boar", "hp": 100.0, "poise": 40.0, "posture": 80.0, "lives": 1, "radius": 0.55, "height": 1.0, "size": "medium", "mass": 1.6,
 		"walk": 1.3, "trot": 3.6, "run": 7.2, "turn": 5.0, "accel": 12.0, "faction": "wild",
 		"sight": 16.0, "fov": 120.0, "stagger": 1.2, "loot": "boar",
 		"attacks": [
 			{"id": "charge", "tele": 0.9, "strike": 1.6, "recover": 1.1, "dmg": 18.0, "reach": 0.7, "arc": 70.0, "lunge": 0.0,
-				"kind": "blunt", "power": 1.4, "cd": 3.5, "min": 3.5, "max": 15.0, "speed": 10.5, "armour": true},
+				"kind": "blunt", "power": 1.4, "cd": 3.5, "min": 3.5, "max": 15.0, "speed": 10.5, "armour": true, "perilous": "thrust"},
 			{"id": "gore", "tele": 0.4, "strike": 0.25, "recover": 0.6, "dmg": 10.0, "reach": 1.0, "arc": 90.0, "lunge": 0.7,
 				"kind": "blunt", "power": 0.7, "cd": 1.6, "min": 0.0, "max": 2.4},
 		],
 	},
 	"deer": {
-		"name": "Red deer", "hp": 35.0, "poise": 5.0, "radius": 0.45, "height": 1.7, "size": "small", "mass": 1.0,
+		"name": "Red deer", "hp": 35.0, "poise": 5.0, "posture": 25.0, "lives": 1, "radius": 0.45, "height": 1.7, "size": "small", "mass": 1.0,
 		"walk": 1.3, "trot": 4.0, "run": 11.5, "turn": 6.0, "accel": 14.0, "faction": "wild",
 		"sight": 30.0, "fov": 300.0, "stagger": 0.8, "loot": "deer",
 		"attacks": [],
 	},
 	"bear": {
-		"name": "Brown bear", "hp": 320.0, "poise": 110.0, "radius": 0.9, "height": 1.7, "size": "large", "mass": 4.0,
+		"name": "Brown bear", "hp": 230.0, "poise": 110.0, "posture": 190.0, "lives": 2, "radius": 0.9, "height": 1.7, "size": "large", "mass": 4.0,
 		"walk": 1.5, "trot": 3.6, "run": 7.6, "turn": 3.6, "accel": 8.0, "faction": "wild",
 		"sight": 18.0, "fov": 140.0, "stagger": 1.4, "loot": "bear",
 		"attacks": [
 			{"id": "swipe", "tele": 0.6, "strike": 0.3, "recover": 0.8, "dmg": 22.0, "reach": 1.5, "arc": 120.0, "lunge": 0.6,
 				"kind": "claw", "power": 1.0, "cd": 2.0, "min": 0.0, "max": 2.9},
 			{"id": "slam", "tele": 1.1, "strike": 0.25, "recover": 1.4, "dmg": 38.0, "reach": 2.4, "arc": 170.0, "lunge": 0.5,
-				"kind": "crush", "power": 1.8, "cd": 6.0, "min": 0.0, "max": 3.4, "armour": true, "weight": 0.45},
+				"kind": "crush", "power": 1.8, "cd": 6.0, "min": 0.0, "max": 3.4, "armour": true, "weight": 0.45, "perilous": "grab"},
+			{"id": "sweep", "tele": 0.75, "strike": 0.3, "recover": 1.1, "dmg": 20.0, "reach": 2.0, "arc": 170.0, "lunge": 0.3,
+				"kind": "claw", "power": 1.0, "cd": 4.5, "min": 0.0, "max": 2.6, "weight": 0.5, "perilous": "sweep"},
 		],
 	},
 	"brigand": {
-		"name": "Brigand", "hp": 85.0, "poise": 30.0, "radius": 0.4, "height": 1.85, "size": "medium", "mass": 1.2,
+		"name": "Brigand", "hp": 85.0, "poise": 30.0, "posture": 70.0, "lives": 1, "radius": 0.4, "height": 1.85, "size": "medium", "mass": 1.2,
 		"walk": 1.4, "trot": 3.2, "run": 5.7, "turn": 7.0, "accel": 14.0, "faction": "brigand",
 		"sight": 22.0, "fov": 150.0, "stagger": 1.1, "loot": "brigand",
 		"attacks": [
@@ -75,6 +81,10 @@ const STATS := {
 				"kind": "blade", "power": 0.7, "cd": 1.8, "min": 0.0, "max": 0.0, "weapon": "sword"},
 			{"id": "overhead", "tele": 0.8, "strike": 0.25, "recover": 0.8, "dmg": 20.0, "reach": 1.6, "arc": 70.0, "lunge": 0.6,
 				"kind": "blunt", "power": 1.2, "cd": 2.2, "min": 0.0, "max": 2.7, "weapon": "club"},
+			{"id": "thrust", "tele": 0.65, "strike": 0.24, "recover": 0.9, "dmg": 16.0, "reach": 2.1, "arc": 40.0, "lunge": 1.6,
+				"kind": "blade", "power": 0.8, "cd": 3.0, "min": 1.0, "max": 3.4, "weapon": "sword", "weight": 0.55, "perilous": "thrust"},
+			{"id": "sweep", "tele": 0.7, "strike": 0.28, "recover": 0.9, "dmg": 15.0, "reach": 1.8, "arc": 170.0, "lunge": 0.4,
+				"kind": "blunt", "power": 0.9, "cd": 3.2, "min": 0.0, "max": 2.4, "weapon": "club", "weight": 0.55, "perilous": "sweep"},
 		],
 	},
 }
@@ -825,7 +835,7 @@ class Biped:
 ## every tell lasts exactly as long as STATS says, then sped into the blow so it lands in
 ## the first half of the strike. (Biped above stands in if that file does not load.)
 class HeroBiped:
-	const ACT_OF := {"slash": "attack_1", "slash2": "attack_2", "overhead": "heavy"}
+	const ACT_OF := {"slash": "attack_1", "slash2": "attack_2", "overhead": "heavy", "thrust": "thrust", "sweep": "sweep"}
 	## Fraction of the action left between the end of the tell and the blow landing.
 	const LEAD := 0.1
 	var S  # the body script
@@ -883,7 +893,10 @@ class HeroBiped:
 			"hit":
 				body.play("hit_light")
 			"stagger":
-				body.play("stagger", float(S.ACTIONS.stagger.dur) / maxf(d.act_dur, 0.2))
+				if d.move == "broken":
+					body.play("broken")
+				else:
+					body.play("stagger", float(S.ACTIONS.stagger.dur) / maxf(d.act_dur, 0.2))
 			"dead":
 				body.play("death")
 			_:
@@ -927,6 +940,17 @@ class Creature:
 	var vitals := {"health": 50.0, "health_max": 50.0}
 	var poise := 20.0
 	var poise_t := 0.0
+	## Posture: fills with blows taken and deflected; full, it breaks (broken) and a deathblow
+	## finishes it (or takes one of its lives).
+	var posture := 0.0
+	var posture_max := 60.0
+	var posture_t := 9.0
+	var broken := false
+	var lives := 1
+	## Blows taken on its guard in a row (a brigand deflects the third and hits back).
+	var guard_n := 0
+	## Seconds left of the red warning over its head (a perilous attack is coming).
+	var perilous_t := 0.0
 	var root: Node3D
 	## Quad or Biped.
 	var body
@@ -984,6 +1008,8 @@ class Creature:
 		vitals = {"health": stats.hp, "health_max": stats.hp}
 		ghost_hp = stats.hp
 		poise = stats.poise
+		posture_max = float(stats.get("posture", 60.0))
+		lives = int(stats.get("lives", 1))
 		if kind == "brigand":
 			var w := weapon if weapon != "" else "sword"
 			var bs = CreaturesStatic.body_script()

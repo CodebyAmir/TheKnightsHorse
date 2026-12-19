@@ -41,6 +41,8 @@ void fragment() {
 const TELL := Color(1.0, 0.86, 0.45)
 const TELL_BAD := Color(1.0, 0.32, 0.12)
 const HIT := Color(1.0, 0.95, 0.85)
+## Deathblows, broken posture, the perilous warning.
+const DEATHBLOW := Color(0.93, 0.2, 0.13)
 
 
 class Fx:
@@ -125,6 +127,20 @@ class Fx:
 			"block", "parry":
 				parts.emit(p.x, p.y, p.z, {"count": n + (8 if kind == "parry" else 0), "colors": [0xfff6c8, 0xffd866, 0xffffff],
 					"speed": [3.0, 7.0], "size": [0.025, 0.05], "life": [0.15, 0.4], "gravity": 9.0, "drag": 2.0, "glow": true})
+			"deflect":
+				# Steel on steel: a hot white flare and a spray of orange sparks that fall.
+				parts.emit(p.x, p.y, p.z, {"count": 6, "colors": [0xffffff, 0xfff4d0], "speed": [0.2, 0.8], "size": [0.09, 0.16],
+					"life": [0.06, 0.12], "gravity": 0.0, "glow": true})
+				parts.emit(p.x, p.y, p.z, {"count": n + 14, "colors": [0xffe9a8, 0xffb347, 0xff8a2a, 0xffffff],
+					"speed": [4.0, 10.0], "size": [0.018, 0.04], "life": [0.2, 0.55], "gravity": 11.0, "drag": 1.2, "glow": true})
+			"deathblow":
+				# A burst of light where the blade goes in, embers, and the dust of a fall.
+				parts.emit(p.x, p.y, p.z, {"count": 8, "colors": [0xffffff, 0xffe3c0], "speed": [0.3, 1.2], "size": [0.12, 0.22],
+					"life": [0.08, 0.18], "gravity": 0.0, "glow": true})
+				parts.emit(p.x, p.y, p.z, {"count": n + 18, "colors": [0xff5a3c, 0xd8281e, 0xffb070, 0xfff0d0],
+					"speed": [2.0, 6.5], "size": [0.025, 0.06], "life": [0.35, 0.8], "gravity": 4.0, "drag": 1.6, "glow": true,
+					"dir": [dir.x, 0.35, dir.z], "spread": 0.9})
+				parts.impact(p.x, p.y, p.z)
 			"wood":
 				parts.splinters(p.x, p.y, p.z, n + 6)
 			"stone":
@@ -196,7 +212,10 @@ class Bars extends Control:
 	var creatures: Array = []
 	var locked = null
 	var hero = null
+	## The creature a press of attack would finish (gets the red deathblow mark), or null.
+	var deathblow = null
 	var _font: Font
+	var _t := 0.0
 
 	func _draw() -> void:
 		var cam := get_viewport().get_camera_3d()
@@ -204,8 +223,10 @@ class Bars extends Control:
 			return
 		if _font == null:
 			_font = KitB.font("bold")
+		_t = Time.get_ticks_msec() / 1000.0
 		var hp := Vector3.ZERO if hero == null else Vector3(hero.x, hero.y, hero.z)
 		var ui := clampf(get_viewport_rect().size.y / 900.0, 0.7, 2.0)
+		_hero_posture(ui)
 		for c in creatures:
 			if not c.alive() or c.root == null or not c.root.visible:
 				continue
@@ -230,10 +251,17 @@ class Bars extends Control:
 			var col: Color = KitB.DANGER if hostile or c.faction == "brigand" else KitB.GOLD
 			draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), col)
 			draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y * 0.35)), Color(1, 1, 1, 0.18))
-			# Poise: a thin line under the locked bar (when it runs out, a stagger is near).
+			# Posture: a bar over the health that grows from the middle out; full, it breaks.
+			var pf := clampf(c.posture / maxf(c.posture_max, 1.0), 0.0, 1.0)
+			if pf > 0.01 or c.broken:
+				var ph := (6.0 if is_locked else 4.0) * ui
+				_posture_bar(Rect2(r.position.x, r.position.y - ph - 4.0 * ui, r.size.x, ph), 1.0 if c.broken else pf, ui)
+			# Lives left beyond this one (the bear's second wind): red beads before the bar.
+			if c.lives > 1 and (is_locked or hostile):
+				for li in c.lives - 1:
+					draw_circle(Vector2(r.position.x - (8.0 + li * 11.0) * ui, r.position.y + r.size.y * 0.5), 4.0 * ui, Color(KitB.NIGHT, 0.85))
+					draw_circle(Vector2(r.position.x - (8.0 + li * 11.0) * ui, r.position.y + r.size.y * 0.5), 3.0 * ui, DEATHBLOW_C)
 			if is_locked:
-				var pf := clampf(c.poise / maxf(c.stats.poise, 1.0), 0.0, 1.0)
-				draw_rect(Rect2(r.position.x, r.end.y + 2.0 * ui, r.size.x * pf, 2.0 * ui), Color(KitB.CREAM, 0.6))
 				var fs := 17.0 * ui
 				var name: String = c.name()
 				var tw := KitB.measure(name, _font, fs)
@@ -246,6 +274,25 @@ class Bars extends Control:
 					var pts := PackedVector2Array([mp + Vector2(0, -s), mp + Vector2(s, 0), mp + Vector2(0, s), mp + Vector2(-s, 0)])
 					draw_colored_polygon(pts, Color(KitB.GOLD_BRIGHT, 0.85))
 					draw_polyline(pts + PackedVector2Array([pts[0]]), Color(KitB.NIGHT, 0.8), 1.5 * ui)
+		# The perilous warning, over the head, through the wind-up of a move no guard stops.
+		for c in creatures:
+			if not c.alive() or c.perilous_t <= 0.0 or c.root == null or not c.root.visible:
+				continue
+			var at := Vector3(c.x, c.y + c.height + 0.95, c.z)
+			if cam.is_position_behind(at) or Vector2(c.x - hp.x, c.z - hp.z).length() > 30.0:
+				continue
+			_perilous(cam.unproject_position(at), ui, c.perilous_t)
+		# The deathblow mark: a red ring and a bead, on whatever a press of attack would finish.
+		if deathblow != null and deathblow.alive():
+			var mid := Vector3(deathblow.x, deathblow.y + deathblow.height * 0.6, deathblow.z)
+			if not cam.is_position_behind(mid):
+				var mp := cam.unproject_position(mid)
+				var pulse := 0.5 + 0.5 * sin(_t * 9.0)
+				var rr := (13.0 + 2.5 * pulse) * ui
+				draw_arc(mp, rr + 2.0 * ui, 0.0, TAU, 40, Color(KitB.NIGHT, 0.7), 4.5 * ui, true)
+				draw_arc(mp, rr, 0.0, TAU, 40, Color(DEATHBLOW_C, 0.95), 2.6 * ui, true)
+				draw_circle(mp, 4.5 * ui, Color(KitB.NIGHT, 0.75))
+				draw_circle(mp, 3.4 * ui, DEATHBLOW_C.lightened(0.2 * pulse))
 		# Damage numbers.
 		for n: Dictionary in fx.numbers:
 			if cam.is_position_behind(n.p):
@@ -260,3 +307,57 @@ class Bars extends Control:
 			KitB.draw_text(self, Vector2(p.x - tw2 * 0.5, p.y), n.text, _font, fs2, col2, 3)
 
 	const M2 = preload("res://scripts/core/mathx.gd")
+	const DEATHBLOW_C := Color(0.93, 0.2, 0.13)
+
+	## A posture bar: dark slot, a fill from the middle outward that warms from gold to red,
+	## and pulses when it is nearly (or wholly) full.
+	func _posture_bar(r: Rect2, f: float, ui: float) -> void:
+		draw_rect(r.grow(1.5 * ui), Color(KitB.NIGHT, 0.7))
+		draw_rect(r, Color(0.12, 0.08, 0.05, 0.8))
+		var col := Color(1.0, 0.82, 0.38).lerp(Color(1.0, 0.42, 0.12), M2.sstep(0.35, 0.8, f)).lerp(DEATHBLOW_C, M2.sstep(0.8, 1.0, f))
+		if f > 0.85:
+			col = col.lightened(0.25 * (0.5 + 0.5 * sin(_t * 14.0)))
+		var half := r.size.x * 0.5 * f
+		var mid := r.position.x + r.size.x * 0.5
+		draw_rect(Rect2(mid - half, r.position.y, half * 2.0, r.size.y), col)
+		draw_rect(Rect2(mid - half, r.position.y, half * 2.0, r.size.y * 0.4), Color(1, 1, 1, 0.2))
+		# The middle notch.
+		draw_rect(Rect2(mid - 1.0 * ui, r.position.y - 2.0 * ui, 2.0 * ui, r.size.y + 4.0 * ui), Color(KitB.CREAM, 0.7))
+
+	## The squire's own posture, low in the middle of the screen, while there is any.
+	func _hero_posture(ui: float) -> void:
+		if hero == null or not (hero.vitals is Dictionary) or not hero.vitals.has("posture"):
+			return
+		var f := clampf(float(hero.vitals.posture) / maxf(float(hero.vitals.get("posture_max", 100.0)), 1.0), 0.0, 1.0)
+		if f < 0.01:
+			return
+		var sz := get_viewport_rect().size
+		var w := 300.0 * ui
+		var h := 8.0 * ui
+		_posture_bar(Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.7, w, h), f, ui)
+
+	## The red sigil: an eight-pointed star with a mark in the middle, swelling in as it appears.
+	func _perilous(p: Vector2, ui: float, left: float) -> void:
+		var s := 17.0 * ui * (1.0 + 0.08 * sin(_t * 18.0))
+		var pts := PackedVector2Array()
+		for i in 16:
+			var a := i * TAU / 16.0 - PI * 0.5
+			var rad := s if i % 2 == 0 else s * 0.46
+			if i % 4 == 0:
+				rad *= 1.25
+			pts.append(p + Vector2(cos(a), sin(a)) * rad)
+		var glow := PackedVector2Array()
+		for q in pts:
+			glow.append(p + (q - p) * 1.22)
+		draw_colored_polygon(glow, Color(DEATHBLOW_C, 0.28 + 0.12 * sin(_t * 18.0)))
+		draw_colored_polygon(pts, Color(0.62, 0.05, 0.03, 0.95))
+		var inner := PackedVector2Array()
+		for q in pts:
+			inner.append(p + (q - p) * 0.78)
+		draw_colored_polygon(inner, DEATHBLOW_C)
+		draw_polyline(pts + PackedVector2Array([pts[0]]), Color(KitB.NIGHT, 0.85), 1.6 * ui, true)
+		# The mark: a bar and a dot.
+		draw_rect(Rect2(p.x - 1.8 * ui, p.y - s * 0.5, 3.6 * ui, s * 0.62), Color(1.0, 0.93, 0.8))
+		draw_circle(Vector2(p.x, p.y + s * 0.36), 2.2 * ui, Color(1.0, 0.93, 0.8))
+		if left < 0.2:
+			draw_arc(p, s * 1.45, 0.0, TAU, 32, Color(DEATHBLOW_C, left / 0.2), 2.0 * ui, true)

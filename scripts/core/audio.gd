@@ -208,6 +208,24 @@ func clank(power := 1.0) -> void:
 	_play("clank_%d" % (randi() % 4), clampf(power, 0.15, 1.5), _vary(0.05))
 
 
+## Steel turned aside by steel (a deflect).
+func deflect() -> void:
+	_play("deflect_%d" % (randi() % 3), 1.0, _vary(0.03))
+
+
+## The red warning: something is coming that no guard will stop.
+func perilous() -> void:
+	_play("perilous", 0.9, 1.0)
+
+
+func deathblow() -> void:
+	_play("deathblow", 1.1, _vary(0.03))
+
+
+func posture_break() -> void:
+	_play("posture_break", 1.0, _vary(0.04))
+
+
 ## Soft armour rattle on every trot bounce.
 func jingle(power := 1.0) -> void:
 	_play("jingle_%d" % (randi() % 4), clampf(power, 0.0, 2.0), _vary(0.06))

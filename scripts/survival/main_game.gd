@@ -45,6 +45,8 @@ const StandIns = preload("res://scripts/survival/stand_ins.gd")
 const HudM = preload("res://scripts/survival/ui/hud.gd")
 const ScreensM = preload("res://scripts/survival/ui/screens.gd")
 const SMenusM = preload("res://scripts/survival/ui/menus.gd")
+const CreatorM = preload("res://scripts/survival/ui/creator.gd")
+const Looks = preload("res://scripts/survival/hero/looks.gd")
 const DialogueM = preload("res://scripts/game/dialogue.gd")
 const Kit = preload("res://scripts/ui/kit.gd")
 
@@ -112,6 +114,8 @@ class MainGame extends Node3D:
 	var made := {}  # recipe ids made at least once (for the "Next:" line)
 	var respawn_id := -1  # the bed the squire wakes at
 	var squire_name := "Wren"
+	## How the squire looks (the creator's choices; scripts/survival/hero/looks.gd).
+	var looks := {}
 	var seed_ := 0
 	var stats := {"deaths": 0, "raids": 0, "days": 1}
 
@@ -119,6 +123,7 @@ class MainGame extends Node3D:
 	var hud
 	var screens
 	var menus
+	var creator
 
 	# ---- state
 	var mode := "boot"
@@ -262,13 +267,19 @@ class MainGame extends Node3D:
 			"respawn": func() -> void: _respawn(false),
 			"to_title": _to_title,
 			"save_now": save_now,
+			"create": _open_creator,
+			"edit_look": _edit_look,
 		})
 		add_child(menus)
+		creator = G.CreatorM.Creator.new()
+		add_child(creator)
 
+		looks = G.Looks.defaults()
 		if saved is Dictionary and not saved.is_empty():
 			_apply_save(saved)
 		else:
 			_fresh_start()
+		_wear_looks()
 		Audio.start_ambience()
 		Audio.set_mood("calm")
 
@@ -374,6 +385,37 @@ class MainGame extends Node3D:
 				dialogue_say("intro", 2))
 		save_now()
 
+	## The creator in place of the old naming screen: Begin starts the new life.
+	func _open_creator() -> void:
+		menus.close()
+		creator.open(G.Looks.defaults() if not _started else looks, menus.chosen_name, false,
+			func(l: Dictionary, n: String) -> void:
+				looks = l
+				menus.chosen_name = n
+				_wear_looks()
+				_new_game(),
+			func() -> void: menus.show_title())
+
+	## From the pause menu: a new face, same life.
+	func _edit_look() -> void:
+		menus.close()
+		creator.open(looks, squire_name, true,
+			func(l: Dictionary, n: String) -> void:
+				looks = l
+				squire_name = n
+				menus.chosen_name = n
+				hud.set_squire(n)
+				_wear_looks()
+				save_now()
+				_pause(),
+			func() -> void: _pause())
+
+	## Put `looks` on the squire in the world (does nothing to an old-style body).
+	func _wear_looks() -> void:
+		var b = hero.get("body")
+		if b != null:
+			G.Looks.apply(b, looks)
+
 	func _enter_play() -> void:
 		mode = "play"
 		menus.close()
@@ -402,7 +444,7 @@ class MainGame extends Node3D:
 		_boot_title()
 
 	func _pause() -> void:
-		if mode != "play" or menus.is_open():
+		if mode != "play" or menus.is_open() or creator.is_open():
 			return
 		end_build()
 		screens.close()
@@ -1919,6 +1961,7 @@ class MainGame extends Node3D:
 		var data := {
 			"version": G.SaveM.VERSION,
 			"name": squire_name,
+			"looks": looks.duplicate(),
 			"seed": seed_,
 			"day": int(world.day),
 			"time": float(world.time_of_day),
@@ -1947,6 +1990,7 @@ class MainGame extends Node3D:
 		_fresh_start()
 		squire_name = str(d.get("name", "Wren"))
 		menus.chosen_name = squire_name
+		looks = G.Looks.normalized(d.get("looks", {}))
 		world.day = int(d.get("day", 1))
 		world.set_time(float(d.get("time", 8.0)))
 		_last_day = int(world.day)

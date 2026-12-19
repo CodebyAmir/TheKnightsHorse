@@ -36,18 +36,22 @@ const SWIM := 1.6
 const SWIM_FAST := 2.6
 ## Deeper than this, the squire swims (they are about 1.7 m tall).
 const SWIM_DEPTH := 1.2
-const JUMP_COST := 8.0
-const ROLL_COST := 18.0
+## Jumping and dodging are free: the fight is about posture now, not breath.
+const JUMP_COST := 0.0
+const ROLL_COST := 0.0
 const SPRINT_COST := 9.0
 ## The roll: about 3.2 m, quickest at the start.
 const ROLL_SPEED := 6.4
+## The quick step (locked on): about 2.2 m in the way the keys point, still facing the enemy.
+const STEP_SPEED := 7.8
+const STEPS := ["step_side", "step_back", "step_fwd"]
 ## Close enough to Pudding to get on.
 const MOUNT_REACH := 3.2
 ## Hips above the saddle point (horse.rider_mount) when sat.
 const SEAT := 0.115
 
 ## Actions that need the legs: not from the saddle.
-const FOOT_ONLY := ["roll", "chop", "mine", "gather", "pick_up", "build", "land_hard"]
+const FOOT_ONLY := ["roll", "step", "step_side", "step_back", "step_fwd", "deathblow", "mikiri", "chop", "mine", "gather", "pick_up", "build", "land_hard"]
 ## Blows: the squire turns to face the target (or the camera) as they start.
 const AIMED := ["attack_1", "attack_2", "attack_3", "heavy", "heavy_windup", "heavy_release", "chop", "mine", "build", "gather", "pick_up", "interact"]
 ## From the saddle, the on-foot blows become these.
@@ -123,7 +127,7 @@ class Hero:
 	var _heavy_hold := 0.0
 	var _dismount_wait := false
 
-	func _init(world_, ev_: Dictionary, look := "squire") -> void:
+	func _init(world_, ev_: Dictionary, look := "custom") -> void:
 		world = world_
 		ev = ev_
 		root.name = "Hero"
@@ -180,13 +184,19 @@ class Hero:
 			if name in FOOT_ONLY:
 				return 0.0
 			act = SADDLE_SWING.get(name, name)
+		var mirror := false
+		if name == "step":
+			if swimming or not grounded:
+				return 0.0
+			var st := _start_step()
+			act = st[0]
+			mirror = st[1]
 		if not BodyM.ACTIONS.has(act):
 			push_warning("hero: no action " + name)
 			return 0.0
 		if swimming and name != "hit_light" and name != "hit_heavy":
 			return 0.0
 		_alias[act] = name
-		var mirror := false
 		if name == "roll":
 			_start_roll()
 		if name in AIMED and not mounted:
@@ -487,6 +497,32 @@ class Hero:
 		_rest_t = 0.0
 		Audio.whoosh(0.5)
 
+	## A quick step the way the keys point (back if they point nowhere), squared up to the
+	## enemy. Returns [body action, mirrored].
+	func _start_step() -> Array:
+		var d := _input_world()
+		var fwd := Vector2(sin(yaw), cos(yaw))
+		if lock_target != null:
+			var to := Vector2(float(lock_target.x) - x, float(lock_target.z) - z)
+			if to.length() > 0.1:
+				fwd = to.normalized()
+				yaw = atan2(fwd.x, fwd.y)
+		if d.length() < 0.3:
+			d = -fwd
+		d = d.normalized()
+		_roll = d
+		_rolling = true
+		_blocking = false
+		_rest_t = 0.0
+		Audio.whoosh(0.32)
+		var along := d.dot(fwd)
+		var side := d.dot(Vector2(fwd.y, -fwd.x))
+		if along > 0.6:
+			return ["step_fwd", false]
+		if along < -0.6 and absf(side) < 0.6:
+			return ["step_back", false]
+		return ["step_side", side < 0.0]
+
 	func _on_foot(dt: float) -> void:
 		var lock: String = body.lock()
 		var mv := _input_world() if not dead else Vector2.ZERO
@@ -533,7 +569,10 @@ class Hero:
 		# Which way to face.
 		var face_goal := yaw
 		var turn_k := 0.0
-		if _rolling:
+		if _rolling and body.action in STEPS and lock_target != null:
+			face_goal = atan2(float(lock_target.x) - x, float(lock_target.z) - z)
+			turn_k = 12.0
+		elif _rolling:
 			turn_k = 0.0
 		elif _face != null and body.action != "" and body.progress() < 0.45:
 			face_goal = _face
@@ -579,11 +618,12 @@ class Hero:
 			acc *= 0.5
 		if _rolling:
 			var u: float = body.progress()
-			if body.action != "roll" or u < 0.0:
+			if not (body.action == "roll" or body.action in STEPS) or u < 0.0:
 				_rolling = false
+			elif body.action == "roll":
+				vel = _roll * ROLL_SPEED * (1.0 - M.sstep(0.5, 1.0, u))
 			else:
-				var k := ROLL_SPEED * (1.0 - M.sstep(0.5, 1.0, u))
-				vel = _roll * k
+				vel = _roll * STEP_SPEED * (1.0 - M.sstep(0.3, 0.85, u))
 		if not _rolling:
 			vel = vel.move_toward(want, acc * dt)
 			if not strafing and grounded and not swimming and mag > 0.01:
@@ -907,7 +947,7 @@ class Hero:
 				body.set_stowed(true)
 				_stow_pending = ""
 		if phase == "end":
-			if act == "roll":
+			if act == "roll" or act in STEPS:
 				_rolling = false
 		if ev.has("on_hero_event"):
 			ev.on_hero_event.call(name, phase)

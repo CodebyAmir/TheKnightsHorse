@@ -23,12 +23,21 @@
 # ev.on_mount_down(), ev.on_structure_hit(id, amount), ev.structures(), and if present
 # ev.say(who, text), ev.toast(text, kind).
 #
-# How the squire fights (on foot):
+# How the squire fights (on foot). It is a fight of posture, not of breath: nothing in it
+# costs stamina.
 #   attack tapped     light blows, a combo of three (the third is the strongest)
-#   attack held       a heavy blow: slower, more stamina, breaks guards and poise
-#   block held        guard: most of a blow is stopped and costs stamina instead; raise it
-#                     just as a blow comes (PARRY seconds before) and the attacker staggers
-#   dodge             a roll the way you are moving; nothing hits you mid-roll
+#   attack held       a heavy blow: slow, but it fills the enemy's posture fast and breaks guards
+#   block held        guard: a blow on it does no harm but fills the squire's posture; full,
+#                     the guard breaks and the squire reels
+#   block, in time    raise the guard just as the blow comes (DEFLECT seconds before): the blow
+#                     is deflected, which fills the ATTACKER's posture instead (mashing the
+#                     key shortens the window)
+#   posture broken    an enemy whose bar is full reels open: attack for a deathblow. Coming up
+#                     behind something that has not noticed you works too
+#   perilous          a red warning over the head: no guard stops it. A thrust: dodge INTO it
+#                     to stamp it down (the counter). A sweep: jump it. A grab: get away
+#   dodge             locked on, a quick step the way you push (back if you push nowhere);
+#                     not locked, a roll. Nothing hits you mid-dodge
 #   lock_on           keep the camera and your blows on one enemy; flick the view to switch
 # On horseback: attack swings left or right (whichever side the enemy is), harder the faster
 # Pudding goes; kick lets Pudding kick front or back; galloping into small things tramples them.
@@ -75,6 +84,28 @@ const SHIELD_THROUGH := 0.08
 const BLOCK_STAM := 1.3
 const SHIELD_STAM := 0.8
 const ROLL_STAM := 20.0
+## ---- posture
+const HERO_POSTURE := 100.0
+## Guard raised this soon before a blow lands: deflected. Raised again within SPAM_GAP of the
+## last time (mashing), the window shrinks to DEFLECT_SPAM.
+const DEFLECT := 0.2
+const DEFLECT_SPAM := 0.1
+const SPAM_GAP := 0.45
+## The squire's posture per point of damage taken on the guard (a shield takes less), on a
+## deflect, and from a blow that gets through.
+const BLOCK_POSTURE := 1.3
+const SHIELD_POSTURE := 0.85
+const DEFLECT_POSTURE := 0.3
+const HIT_POSTURE := 0.5
+## The attacker's posture per point of its own damage deflected (the last blow of a combo more).
+const DEFLECT_HURT := 2.4
+## An enemy's posture per point of damage dealt to it (times the weapon's poise), and on its guard.
+const HIT_HURT := 0.75
+const GUARD_HURT := 1.0
+## How long a broken enemy stays open, and how close a deathblow (or the counter) reaches.
+const BROKEN_TIME := 2.8
+const DEATHBLOW_RANGE := 2.4
+const MIKIRI_RANGE := 4.6
 ## Safe part of a roll (fraction) if the hero cannot say (hero.invulnerable()).
 const ROLL_SAFE := [0.06, 0.46]
 ## Where in a swing the blow lands if the hero never sends its "hit" (fraction, plus a margin).
@@ -134,6 +165,16 @@ class Combat:
 	var _danger_t := 0.0
 	var _structs: Array = []
 	var _structs_t := 0.0
+	# Posture.
+	var _guard_up_t := 9.0     # since the guard was last raised (mashing check)
+	var _window := DEFLECT
+	var _hero_posture_t := 9.0
+	var _deflect_anim := -1.0
+	var _leap_t := 0.0         # just jumped a sweep: the next blow hits posture hard
+	var _db := {}              # the deathblow being dealt: {c, t, hit_t, done}
+	var _mk := {}              # the counter being dealt: {c, t, hit_t, done}
+	## Who a press of attack would finish right now (broken, or caught unawares), or null.
+	var deathblow_c = null
 
 	func _init(world_, hero_, cam_, ev_: Dictionary) -> void:
 		world = world_
@@ -143,6 +184,9 @@ class Combat:
 		root.name = "Combat"
 		fx = FxM.Fx.new(root)
 		spawner = SpawnM.Spawner.new(self)
+		if hero.vitals is Dictionary:
+			hero.vitals["posture"] = 0.0
+			hero.vitals["posture_max"] = HERO_POSTURE
 
 	# ================================================================== the interface
 
@@ -158,11 +202,17 @@ class Combat:
 		max_attackers = 2 if (_danger > 0.6 or spawner.raid_on) else 1
 		if hero_alive():
 			_hero_input(dt)
+			_hero_posture_tick(dt)
 		else:
 			_blocking = false
 			_swing = {}
+			_db = {}
+			_mk = {}
 			_set_lock(null)
 		_update_swing(sdt)
+		_update_deathblow(sdt)
+		deathblow_c = _deathblow_target() if hero_alive() and _db.is_empty() and not hero.mounted else null
+		fx.bars.deathblow = deathblow_c
 		_update_kick(sdt)
 		_update_lock(dt)
 		_trample(sdt)
@@ -198,6 +248,18 @@ class Combat:
 
 	## The hero's animation events: "hit" lands the blow, "end" closes the swing.
 	func on_hero_event(name: String, phase: String) -> void:
+		if not _db.is_empty() and name == "deathblow":
+			if phase == "hit" and not _db.done:
+				_resolve_deathblow()
+			elif phase == "end":
+				_end_deathblow()
+			return
+		if not _mk.is_empty() and name == "mikiri":
+			if phase == "hit" and not _mk.done:
+				_resolve_mikiri()
+			elif phase == "end":
+				_mk = {}
+			return
 		if _swing.is_empty() or name != _swing.name:
 			return
 		if phase == "hit" and not _swing.hit_done:
@@ -231,6 +293,7 @@ class Combat:
 		var hp: float = c.stats.hp * (1.0 + 0.45 * danger)
 		c.vitals = {"health": hp, "health_max": hp}
 		c.ghost_hp = hp
+		c.posture_max = float(c.stats.get("posture", 60.0)) * (1.0 + 0.3 * danger)
 
 	func remove(c) -> void:
 		if lock == c:
@@ -322,10 +385,13 @@ class Combat:
 		if ev.has("say"):
 			ev.say.call(c.name(), text)
 
-	## The tell: unblockable things glow red-orange through the whole wind-up.
+	## The tell: perilous things (no guard stops them) glow red-orange through the whole wind-up,
+	## with the red warning over the head and its sting.
 	func telegraph(c, atk: Dictionary) -> void:
-		if atk.kind == "crush" or atk.id == "charge":
+		if atk.has("perilous") or atk.kind == "crush":
 			fx.flash(c, FxM.TELL_BAD, atk.tele + 0.12, 0.9, true)
+			c.perilous_t = float(atk.tele) + 0.25
+			Audio.perilous()
 		match c.kind:
 			"boar":
 				Audio.snort()
@@ -333,9 +399,9 @@ class Combat:
 				if atk.id == "overhead":
 					Audio.whoosh(0.3)
 
-	## The blow is coming: a gold glint on anything that can be parried (raise the guard now).
+	## The blow is coming: a gold glint on anything that can be deflected (raise the guard now).
 	func strike_start(c, atk: Dictionary) -> void:
-		if atk.kind != "crush" and atk.id != "charge":
+		if not atk.has("perilous") and atk.kind != "crush":
 			fx.flash(c, FxM.TELL, 0.2, 0.8)
 		Audio.whoosh(0.45 + float(atk.power) * 0.3)
 		if atk.id == "slam":
@@ -496,17 +562,23 @@ class Combat:
 		var w := held()
 		var mounted: bool = hero.mounted
 		_combo_t += dt
+		_guard_up_t += dt
+		_leap_t = maxf(0.0, _leap_t - dt)
 		if _roll_t >= 0.0:
 			_roll_t += dt
 			if _roll_t > _roll_len:
 				_roll_t = -1.0
 		if _pressed("lock_on"):
 			_set_lock(null if lock != null else _best_target())
-		# Guard (on foot). Raising it can cut a swing short before the blow.
-		var want_block := _down("block") and not mounted and not _rolling()
+		var dealing: bool = not _db.is_empty() or not _mk.is_empty()
+		# Guard (on foot). Raising it can cut a swing short before the blow. Each raise opens
+		# the deflect window; raised again too soon after the last (mashing), it is shorter.
+		var want_block := _down("block") and not mounted and not _rolling() and not dealing and not _reeling()
 		if want_block and not _blocking and (_swing.is_empty() or (not _swing.hit_done and _swing.t < 0.15) or _swing.hit_done):
 			_blocking = true
 			_block_t = 0.0
+			_window = DEFLECT_SPAM if _guard_up_t < SPAM_GAP else DEFLECT
+			_guard_up_t = 0.0
 			_swing = {}
 			_queued = false
 			hero.play_action("block_start")
@@ -515,33 +587,52 @@ class Combat:
 			_block_t += dt
 			if not want_block:
 				_blocking = false
+				_deflect_anim = -1.0
 				hero.play_action("block_end")
 				_block_anim = ""
 			elif _block_anim == "start" and _block_t > 0.16:
 				hero.play_action("block_hold")
 				_block_anim = "hold"
-		# Roll.
-		if _pressed("dodge") and not mounted and not _rolling() and _stamina() >= 8.0:
-			var mx: float = Controls.move_x if script_input == null else float(script_input.get("move_x", 0.0))
-			var my: float = Controls.move_y if script_input == null else float(script_input.get("move_y", 0.0))
-			if absf(mx) + absf(my) > 0.2:
-				hero.yaw = _cam_yaw() - atan2(mx, my)
-			_blocking = false
-			_swing = {}
+			elif _block_anim == "deflect":
+				_deflect_anim += dt
+				if _deflect_anim > 0.27:
+					hero.play_action("block_hold")
+					_block_anim = "hold"
+		# Dodge: into a perilous thrust it is the counter; locked on, a quick step; else a roll.
+		if _pressed("dodge") and not mounted and not _rolling() and not dealing and not _reeling():
+			var mk = _mikiri_target()
+			if mk != null:
+				_start_mikiri(mk)
+			else:
+				var mx: float = Controls.move_x if script_input == null else float(script_input.get("move_x", 0.0))
+				var my: float = Controls.move_y if script_input == null else float(script_input.get("move_y", 0.0))
+				_blocking = false
+				_swing = {}
+				_queued = false
+				if lock != null and lock.alive():
+					_roll_len = maxf(hero.play_action("step"), 0.3)
+				else:
+					if absf(mx) + absf(my) > 0.2:
+						hero.yaw = _cam_yaw() - atan2(mx, my)
+					_roll_len = maxf(hero.play_action("roll"), 0.3)
+					Audio.whoosh(0.4)
+				_roll_t = 0.0
+		# A deathblow, when one is there for the taking, comes before any ordinary blow.
+		if not mounted and not dealing and deathblow_c != null and _pressed("attack") and not _rolling() and not _reeling():
+			_start_deathblow(deathblow_c)
+			_atk_t = -1.0
+			_heavy_started = false
 			_queued = false
-			_roll_len = maxf(hero.play_action("roll"), 0.3)
-			_roll_t = 0.0
-			_spend(ROLL_STAM)
-			Audio.whoosh(0.4)
+			dealing = true
 		# Swings. Food and drink in hand are SYSTEMS' business, not ours.
-		if not w.usable and not _blocking and not _rolling():
+		if not w.usable and not _blocking and not _rolling() and not dealing:
 			if mounted:
 				if _pressed("attack") and _can_chain():
 					_mounted_swing(w)
 				_atk_t = -1.0
 			elif _down("attack"):
 				_atk_t = 0.0 if _atk_t < 0.0 else _atk_t + dt
-				if _atk_t >= HOLD and not _heavy_started and _can_chain() and _stamina() > 1.0:
+				if _atk_t >= HOLD and not _heavy_started and _can_chain():
 					_heavy_started = true
 					_queued = false
 					_heavy(w)
@@ -552,8 +643,7 @@ class Combat:
 				_heavy_started = false
 			if _queued and _can_chain():
 				_queued = false
-				if _stamina() > 1.0:
-					_light(w)
+				_light(w)
 		else:
 			_atk_t = -1.0
 			_heavy_started = false
@@ -561,6 +651,10 @@ class Combat:
 			_start_kick()
 		if script_input != null:
 			_sprev = script_input.duplicate()
+
+	## Reeling from a broken guard: nothing to do but wait.
+	func _reeling() -> bool:
+		return hero.body.action == "stagger" if "body" in hero and hero.body != null else false
 
 	## Free to start a blow: nothing playing, or the last blow has landed (the combo
 	## cuts its follow-through short).
@@ -616,17 +710,14 @@ class Combat:
 		if w.tool in ["axe", "pick"] and _node_ahead(float(w.reach) + 0.6) != null and not _enemy_near(7.0):
 			_combo = 0
 			_begin_swing("chop" if w.tool == "axe" else "mine", w, "tool", 1.0, float(w.dmg))
-			_spend(float(w.stam) * 0.6)
 			return
 		_combo = (_combo % 3) + 1 if _combo_t < COMBO_GAP else 1
 		_begin_swing("attack_%d" % _combo, w, "light", float(w.speed), float(w.dmg) * COMBO_MULT[_combo - 1])
-		_spend(float(w.stam))
 
 	func _heavy(w: Dictionary) -> void:
 		_combo = 0
 		_begin_swing("heavy", w, "heavy", float(w.speed) * 0.95, float(w.dmg) * HEAVY_MULT,
 			{"knock": float(w.knock) * 1.8, "poise": float(w.poise) * HEAVY_POISE, "arc": float(w.arc) * 1.1})
-		_spend(float(w.stam) * HEAVY_STAM)
 
 	func _mounted_swing(w: Dictionary) -> void:
 		var m = hero.mount
@@ -644,7 +735,6 @@ class Combat:
 			"yaw": float(m.yaw) + side * PI * 0.5, "dmg": float(w.dmg) * (1.0 + 0.6 * clampf(sp / 12.0, 0.0, 1.0)),
 			"reach": float(w.reach) + 0.8, "arc": 110.0, "knock": float(w.knock) * (1.0 + sp / 8.0), "poise": float(w.poise) * 1.3,
 			"dkind": str(w.kind), "tool": "none", "power": 0, "side": side}
-		_spend(float(w.stam) * 0.8)
 		Audio.whoosh(0.6)
 
 	func _update_swing(dt: float) -> void:
@@ -745,17 +835,19 @@ class Combat:
 	func _chest_hit(w: Dictionary) -> void:
 		spawner.swing_at_chests(hero_pos(), w.yaw, w.reach)
 
-	## A brigand with a buckler who sees a light blow coming may raise it.
+	## A brigand who sees a light blow coming may raise its guard (one with a buckler more
+	## often, and more often still the closer its posture is to breaking).
 	func _warn_brigands() -> void:
 		var o := hero_pos()
 		for c in creatures:
-			if c.kind != "brigand" or not c.alive() or c.weapon() != "sword" or c.state != "fight" or c.act != "":
+			if c.kind != "brigand" or not c.alive() or c.broken or c.state != "fight" or c.act != "":
 				continue
 			var dx: float = o.x - c.x
 			var dz: float = o.z - c.z
 			if dx * dx + dz * dz > 9.0 or absf(M.angle_diff(c.yaw, atan2(dx, dz))) > 0.9:
 				continue
-			if randf() < 0.45:
+			var chance: float = (0.5 if c.weapon() == "sword" else 0.3) + 0.3 * float(c.posture) / maxf(float(c.posture_max), 1.0)
+			if randf() < chance:
 				c.blocking = true
 				c.block_t = 0.9
 				c.act = "block"
@@ -763,29 +855,49 @@ class Combat:
 	func _hit_creature(c, w: Dictionary) -> void:
 		var o := hero_pos()
 		var heavy: bool = w.kind == "heavy"
-		# A raised buckler stops most of a light blow; a heavy one breaks through.
-		if c.blocking and absf(M.angle_diff(c.yaw, atan2(o.x - c.x, o.z - c.z))) < 1.1:
+		var leap := 2.5 if _leap_t > 0.0 else 1.0
+		if _leap_t > 0.0:
+			_leap_t = 0.0
+		# A raised guard stops the blow but not the pressure; a heavy one breaks through. Three
+		# in a row on a brigand's guard and the third is deflected, and it hits straight back.
+		if c.blocking and not c.broken and absf(M.angle_diff(c.yaw, atan2(o.x - c.x, o.z - c.z))) < 1.1:
 			var at: Vector3 = c.pos() + Vector3(0, 1.2, 0) + (o - c.pos()).normalized() * 0.5
-			fx.impact(at, "block", 1.0)
-			Audio.clank(0.9)
+			c.guard_n += 1
 			if heavy:
 				c.blocking = false
 				c.act = ""
-				_hurt_creature(c, w.dmg * 0.5, o, w.dkind, w.knock, w.poise * 3.0)
+				c.guard_n = 0
+				fx.impact(at, "block", 1.4)
+				Audio.clank(1.0)
 				fx.word(at + Vector3(0, 0.5, 0), "Guard broken")
-			else:
-				c.poise -= w.dmg * w.poise * 0.6
-				c.poise_t = 0.0
-				c.block_t = maxf(c.block_t, 0.5)
-				_hurt_creature(c, w.dmg * 0.12, o, "blocked", w.knock * 0.5, 0.0)
-				if c.poise <= 0.0:
-					c.blocking = false
-					_stagger(c, c.stats.stagger)
-					c.poise = c.stats.poise
+				_hurt_creature(c, w.dmg * 0.5, o, w.dkind, w.knock, 0.0)
+				_add_posture(c, w.dmg * w.poise * GUARD_HURT * 1.6 * leap)
+				return
+			if c.kind == "brigand" and c.guard_n >= 3 and randf() < 0.75:
+				c.guard_n = 0
+				c.blocking = false
+				c.act = ""
+				fx.impact(at, "deflect", 1.6)
+				Audio.deflect()
+				_hitstop = maxf(_hitstop, 0.06)
+				cam.shake(0.12)
+				_swing = {}
+				_queued = false
+				hero.play_action("hit_light")
+				_hero_posture(16.0)
+				_add_posture(c, w.dmg * 0.2)
+				AI.counter(c, self)
+				return
+			fx.impact(at, "block", 1.0)
+			Audio.clank(0.9)
+			c.block_t = maxf(c.block_t, 0.6)
+			_hurt_creature(c, w.dmg * 0.1, o, "blocked", w.knock * 0.5, 0.0)
+			_add_posture(c, w.dmg * w.poise * GUARD_HURT * leap)
 			return
-		_hurt_creature(c, w.dmg, o, w.dkind, w.knock, w.poise)
+		_hurt_creature(c, w.dmg, o, w.dkind, w.knock, w.poise * leap)
 
-	## Damage a creature: flash, number, shove, poise, reaction, maybe death.
+	## Damage a creature: flash, number, shove, posture, reaction, maybe death. poise: how hard
+	## the blow presses its posture (per point of damage, times HIT_HURT); 0 leaves it alone.
 	func _hurt_creature(c, amount: float, from: Vector3, kind: String, knock: float, poise: float) -> void:
 		if not c.alive():
 			return
@@ -799,7 +911,7 @@ class Combat:
 		fx.flash(c, FxM.HIT, 0.16)
 		fx.impact(mid, "hit", clampf(amount / 15.0, 0.4, 2.0), dir)
 		fx.number(c.pos() + Vector3(0, c.height + 0.2, 0), amount, Kit_cream() if kind != "blocked" else Color(0.75, 0.75, 0.7))
-		c.push += Vector2(dir.x, dir.z) * knock * 2.0 / float(c.stats.mass)
+		c.push += Vector2(dir.x, dir.z) * knock * 2.0 / float(c.stats.mass) * (0.3 if c.broken else 1.0)
 		Audio.thud(clampf(0.4 + amount / 30.0, 0.3, 1.2))
 		AI.provoked(c, self)
 		if c.kind == "brigand" and c.bark_t <= 0.0 and randf() < 0.3:
@@ -808,14 +920,13 @@ class Combat:
 		if c.vitals.health <= 0.0:
 			_kill(c, from)
 			return
-		# Poise: enough blows close together and it staggers (not mid-charge or mid-slam).
+		if poise > 0.0:
+			_add_posture(c, amount * poise * HIT_HURT)
+		if c.broken:
+			return
+		# A flinch, unless it is in the middle of something big.
 		var armoured: bool = c.state == "attack" and bool(c.attack.get("armour", false)) and c.act in ["windup", "rear", "strike", "slam"]
-		c.poise -= amount * poise
-		c.poise_t = 0.0
-		if c.poise <= 0.0 and not armoured:
-			c.poise = c.stats.poise
-			_stagger(c, c.stats.stagger)
-		elif not armoured and c.state != "attack" and c.act != "stagger" and not c.blocking:
+		if not armoured and c.state != "attack" and c.act != "stagger" and not c.blocking:
 			c.set_act("hit", 0.28)
 
 	func _stagger(c, t: float) -> void:
@@ -825,8 +936,39 @@ class Combat:
 		c.set_act("stagger", t)
 		c.drive.side = 1.0 if randf() < 0.5 else -1.0
 
+	## Fill a creature's posture; full, it breaks.
+	func _add_posture(c, amount: float) -> void:
+		if not c.alive() or c.broken or amount <= 0.0:
+			return
+		c.posture = minf(c.posture_max, c.posture + amount)
+		c.posture_t = 0.0
+		if c.posture >= c.posture_max:
+			_break_posture(c)
+
+	## Posture broken: it reels, wide open, until a deathblow or until it gathers itself.
+	func _break_posture(c) -> void:
+		if c.state == "attack":
+			AI.interrupt(c, self)
+		c.broken = true
+		c.blocking = false
+		c.perilous_t = 0.0
+		c.posture = c.posture_max
+		c.guard_n = 0
+		c.drive.move = "broken"
+		c.set_act("stagger", BROKEN_TIME)
+		c.drive.side = 1.0 if randf() < 0.5 else -1.0
+		var top: Vector3 = c.pos() + Vector3(0, c.height + 0.5, 0)
+		fx.impact(c.pos() + Vector3(0, c.height * 0.6, 0), "deflect", 2.2)
+		fx.word(top, "Posture broken", FxM.DEATHBLOW)
+		Audio.posture_break()
+		_hitstop = maxf(_hitstop, 0.1)
+		cam.shake(0.2)
+
 	func _kill(c, from: Vector3) -> void:
 		c.vitals.health = 0.0
+		c.broken = false
+		c.perilous_t = 0.0
+		c.drive.move = ""
 		c.drive.side = 1.0 if M.angle_diff(c.yaw, atan2(from.x - c.x, from.z - c.z)) > 0.0 else -1.0
 		c.state = "dead"
 		c.set_act("dead", 1.0)
@@ -846,6 +988,173 @@ class Combat:
 		if lock == c:
 			_set_lock(_best_target(12.0))
 
+	# ------------------------------------------------------------------ deathblows and the counter
+
+	## Who a press of attack would finish now: broken and in reach in front, or something that
+	## has not noticed the squire, close, from behind (or asleep at its camp). Else null.
+	func _deathblow_target():
+		var hp := hero_pos()
+		var face: float = hero.yaw
+		var best = null
+		var bd := 99.0
+		for c in creatures:
+			if not c.alive():
+				continue
+			var dx: float = c.x - hp.x
+			var dz: float = c.z - hp.z
+			var d: float = sqrt(dx * dx + dz * dz) - c.radius
+			if d > DEATHBLOW_RANGE:
+				continue
+			var to := atan2(dx, dz)
+			var ok := false
+			if c.broken:
+				ok = absf(M.angle_diff(face, to)) < 1.3 or c == lock
+			elif c.state in ["idle", "wander", "camp", "graze"] and not c.aggro:
+				# Unawares: from behind (or anywhere, if it is sat dozing at its camp).
+				var behind := absf(M.angle_diff(c.yaw, to)) < 1.2
+				ok = (behind or c.state == "camp") and absf(M.angle_diff(face, to)) < 1.0 and d < DEATHBLOW_RANGE - 0.6
+			if ok and d < bd:
+				bd = d
+				best = c
+		return best
+
+	func _start_deathblow(c) -> void:
+		var hp := hero_pos()
+		_blocking = false
+		_swing = {}
+		_queued = false
+		hero.yaw = atan2(c.x - hp.x, c.z - hp.z)
+		var dur: float = hero.play_action("deathblow")
+		if dur <= 0.0:
+			return
+		# Hold it where it is until the blade goes in.
+		if not c.broken:
+			AI.interrupt(c, self)
+			c.broken = true
+			c.drive.move = "broken"
+		c.set_act("stagger", dur + 0.6)
+		c.push = Vector2.ZERO
+		_db = {"c": c, "t": 0.0, "hit_t": dur * 0.4, "dur": dur, "done": false}
+		Audio.whoosh(0.8)
+
+	func _update_deathblow(dt: float) -> void:
+		if not _mk.is_empty():
+			_mk.t += dt
+			if not _mk.done and _mk.t >= _mk.hit_t + 0.1:
+				_resolve_mikiri()
+			if _mk.t > 1.2:
+				_mk = {}
+		if _db.is_empty():
+			return
+		_db.t += dt
+		var c = _db.c
+		if c.alive() and not _db.done:
+			# Keep it a sword's length away, so the thrust lands where it should.
+			var hp := hero_pos()
+			var away := Vector2(c.x - hp.x, c.z - hp.z)
+			var want: float = c.radius + 0.75
+			if away.length() > 0.01 and away.length() < want:
+				away = away.normalized() * want
+				c.x = hp.x + away.x
+				c.z = hp.z + away.y
+		if not _db.done and _db.t >= _db.hit_t + 0.12:
+			_resolve_deathblow()
+		if _db.t > _db.dur + 0.3:
+			_end_deathblow()
+
+	## The blade goes in: it dies, or (a bear) loses one of its lives and gets up angry.
+	func _resolve_deathblow() -> void:
+		_db.done = true
+		var c = _db.c
+		if not c.alive():
+			return
+		var mid: Vector3 = c.pos() + Vector3(0, c.height * 0.6, 0)
+		fx.impact(mid, "deathblow", 2.6, (mid - hero_pos()).normalized())
+		Audio.deathblow()
+		_hitstop = maxf(_hitstop, 0.2)
+		cam.shake(0.4)
+		c.lives -= 1
+		if c.lives > 0:
+			c.vitals.health = float(c.vitals.health_max)
+			c.ghost_hp = c.vitals.health
+			c.posture = 0.0
+			c.broken = false
+			c.drive.move = ""
+			c.set_act("stagger", 1.1)
+			fx.word(c.pos() + Vector3(0, c.height + 0.6, 0), "Not done yet", FxM.DEATHBLOW)
+			AI.provoked(c, self)
+			if c.kind == "bear":
+				Audio.thud(1.2)
+			return
+		fx.word(c.pos() + Vector3(0, c.height + 0.6, 0), "Deathblow", FxM.DEATHBLOW)
+		fx.number(c.pos() + Vector3(0, c.height + 0.2, 0), c.vitals.health, FxM.DEATHBLOW, true)
+		_kill(c, hero_pos())
+
+	func _end_deathblow() -> void:
+		if _db.is_empty():
+			return
+		var c = _db.c
+		if c.alive() and not _db.done:
+			c.broken = false
+		_db = {}
+
+	## A perilous thrust coming at the squire, close, that a dodge toward it would meet.
+	func _mikiri_target():
+		var hp := hero_pos()
+		var mx: float = Controls.move_x if script_input == null else float(script_input.get("move_x", 0.0))
+		var my: float = Controls.move_y if script_input == null else float(script_input.get("move_y", 0.0))
+		var yaw := _cam_yaw()
+		# Where the keys point, in the world (x, z); nowhere means "at the locked enemy".
+		var dir := Vector2(sin(yaw) * my - cos(yaw) * mx, cos(yaw) * my + sin(yaw) * mx)
+		for c in creatures:
+			if not c.alive() or c.state != "attack" or str(c.attack.get("perilous", "")) != "thrust" or c.hit_done:
+				continue
+			var late_tell: bool = c.act == "windup" and c.act_t >= c.act_dur - 0.35
+			if not (late_tell or c.act == "strike"):
+				continue
+			var to := Vector2(c.x - hp.x, c.z - hp.z)
+			var d: float = to.length() - c.radius
+			if d > MIKIRI_RANGE:
+				continue
+			var toward := dir.length() > 0.3 and dir.normalized().dot(to.normalized()) > 0.45
+			if toward or (dir.length() <= 0.3 and c == lock):
+				return c
+		return null
+
+	func _start_mikiri(c) -> void:
+		var hp := hero_pos()
+		_blocking = false
+		_swing = {}
+		_queued = false
+		hero.yaw = atan2(c.x - hp.x, c.z - hp.z)
+		var dur: float = hero.play_action("mikiri")
+		if dur <= 0.0:
+			return
+		c.hit_done = true  # the thrust meets a boot, not the squire
+		_mk = {"c": c, "t": 0.0, "hit_t": dur * 0.42, "done": false}
+		Audio.whoosh(0.6)
+
+	## The stamp: the thrust is pinned, the thruster badly shaken.
+	func _resolve_mikiri() -> void:
+		_mk.done = true
+		var c = _mk.c
+		if not c.alive():
+			return
+		var at: Vector3 = c.pos().lerp(hero_pos(), 0.45) + Vector3(0, 0.35, 0)
+		fx.impact(at, "deflect", 2.4)
+		fx.dust(at - Vector3(0, 0.3, 0), 10)
+		fx.word(at + Vector3(0, 1.4, 0), "Countered!", FxM.DEATHBLOW)
+		Audio.deflect()
+		Audio.thud(1.2)
+		_hitstop = maxf(_hitstop, 0.15)
+		cam.shake(0.3)
+		c.push = Vector2.ZERO
+		if c.state == "attack":
+			AI.interrupt(c, self)
+		_add_posture(c, c.posture_max * 0.5 + 15.0)
+		if not c.broken:
+			c.set_act("stagger", 1.3)
+
 	# ------------------------------------------------------------------ the squire is hit
 
 	func _hit_hero_by(c, atk: Dictionary) -> void:
@@ -854,40 +1163,80 @@ class Combat:
 		if hero.invulnerable() or (_rolling() and _roll_t / _roll_len >= ROLL_SAFE[0] and _roll_t / _roll_len <= ROLL_SAFE[1]):
 			return
 		var hp := hero_pos()
+		var per := str(atk.get("perilous", ""))
+		# A sweep goes under a jump; and the next blow, coming down, lands hard.
+		if per == "sweep" and not hero.mounted and not hero.grounded and hero.y - ground(hero.x, hero.z, hero.y) > 0.15:
+			fx.word(hp + Vector3(0, 2.0, 0), "Hop!")
+			_leap_t = 1.4
+			return
 		var facing := absf(M.angle_diff(hero.yaw, atan2(from.x - hp.x, from.z - hp.z))) < 1.15
-		if _blocking and facing and atk.kind != "crush":
+		var guardable: bool = per == "" and atk.kind != "crush"
+		if _blocking and facing and guardable:
 			var at := hp + Vector3(0, 1.2, 0) + (from - hp).normalized() * 0.45
-			if _block_t <= PARRY:
-				# Parried: the attacker reels, and the squire catches a breath.
-				_stagger(c, 1.6 if c.kind != "bear" else 1.1)
-				c.poise = c.stats.poise
-				fx.impact(at, "parry", 2.0)
-				fx.word(at + Vector3(0, 0.5, 0), "Parried!")
-				Audio.clank(1.3)
-				cam.shake(0.25)
-				_hitstop = maxf(_hitstop, 0.12)
-				hero.vitals.stamina = minf(float(hero.vitals.stamina_max), _stamina() + 8.0)
+			if _block_t <= _window:
+				_deflect(c, atk, dmg, at)
 				return
-			var cost: float = dmg * (SHIELD_STAM if has_shield else BLOCK_STAM)
+			# Blocked: no harm, but the guard takes it, and a full posture breaks it.
 			fx.impact(at, "block", 1.0)
 			Audio.clank(0.8)
 			cam.shake(0.12)
-			if _stamina() < cost:
-				# Out of breath: the guard gives way.
-				_spend(cost)
-				_blocking = false
-				_block_anim = ""
-				hero.play_action("stagger")
-				fx.word(at + Vector3(0, 0.5, 0), "Guard broken")
-				_hurt_hero(dmg * 0.6, from, float(atk.power), str(atk.kind), true)
-				return
-			_spend(cost)
-			_hurt_hero(dmg * (SHIELD_THROUGH if has_shield else BLOCK_THROUGH), from, 0.0, str(atk.kind), true)
+			hero.body.jolt(clampf(float(atk.power) * 0.5, 0.15, 0.6))
+			if not _hero_posture(dmg * (SHIELD_POSTURE if has_shield else BLOCK_POSTURE)):
+				fx.word(at + Vector3(0, 0.5, 0), "Guard broken", FxM.DEATHBLOW)
+				_hurt_hero(dmg * 0.4, from, float(atk.power), str(atk.kind), true)
 			return
 		_hurt_hero(dmg, from, float(atk.power), str(atk.kind))
+		_hero_posture(dmg * HIT_POSTURE)
 		if atk.id == "charge" or atk.id == "slam":
 			# Big things hit big: the squire goes flying a little.
 			cam.shake(0.45)
+
+	## Deflected: the blow glances off the guard, and the attacker pays for it in posture.
+	func _deflect(c, atk: Dictionary, dmg: float, at: Vector3) -> void:
+		_hero_posture(dmg * DEFLECT_POSTURE)
+		var last: bool = str(atk.get("then", "")) == ""
+		fx.impact(at, "deflect", 2.0)
+		Audio.deflect()
+		cam.shake(0.14)
+		_hitstop = maxf(_hitstop, 0.075)
+		hero.play_action("deflect")
+		_block_anim = "deflect"
+		_deflect_anim = 0.0
+		_add_posture(c, dmg * DEFLECT_HURT * (1.4 if last else 1.0))
+		if not c.broken and last:
+			# The last blow of its combo turned aside: it is thrown off for a moment.
+			if c.state == "attack":
+				AI.interrupt(c, self)
+			c.set_act("stagger", 0.6)
+
+	## Fill the squire's posture. Returns false if that broke the guard (they reel).
+	func _hero_posture(amount: float) -> bool:
+		var v: Dictionary = hero.vitals
+		var mx := float(v.get("posture_max", HERO_POSTURE))
+		v.posture = minf(mx, float(v.get("posture", 0.0)) + amount)
+		_hero_posture_t = 0.0
+		if v.posture < mx:
+			return true
+		# Broken: the guard drops, and they reel for a moment.
+		v.posture = mx * 0.55
+		_blocking = false
+		_block_anim = ""
+		_swing = {}
+		_queued = false
+		hero.play_action("stagger")
+		Audio.posture_break()
+		cam.shake(0.3)
+		return false
+
+	## The squire's posture drains by itself, quicker behind the guard and the healthier they are.
+	func _hero_posture_tick(dt: float) -> void:
+		var v: Dictionary = hero.vitals
+		_hero_posture_t += dt
+		var p := float(v.get("posture", 0.0))
+		if p <= 0.0 or _hero_posture_t < (0.45 if _blocking else 0.9):
+			return
+		var steady: float = 0.35 + 0.65 * clampf(float(v.health) / maxf(float(v.health_max), 1.0), 0.0, 1.0)
+		v.posture = maxf(0.0, p - 15.0 * steady * (2.2 if _blocking else 1.0) * dt)
 
 	func _hurt_hero(amount: float, from: Vector3, power: float, _kind := "blunt", blocked := false) -> void:
 		if not hero_alive():

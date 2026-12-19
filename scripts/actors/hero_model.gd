@@ -89,6 +89,32 @@ const BRIGAND_B := {
 }
 const LOOKS := {"squire": SQUIRE, "brigand_a": BRIGAND_A, "brigand_b": BRIGAND_B}
 
+## The player's own squire, made in the character creator (scripts/survival/hero/looks.gd):
+## the squire's clothes, a finer head of its own (hero_custom_head.res) that bends by the
+## MORPHS below, and hair and beards as separate pieces (HAIRS, BEARDS). The face is painted
+## by shaders/hero.gdshader (eyes, brows, lips, freckles, paint, scars), not baked in.
+const CUSTOM := {
+	"custom": true, "armour": "gambeson", "headgear": "cowl", "satchel": true, "scarf": false, "beard": false, "freckles": false, "badge": true,
+	"coat": 0x3c7685, "coat_dark": 0x24505c, "hood": 0xc4622d, "hood_dark": 0x8a3d1a,
+	"pants": 0x5b4636, "boot": 0x6e4527, "boot_dark": 0x3f2718, "leather": 0x7c4b29, "leather_dark": 0x4d2e19,
+	"satchel_col": 0xa06c3d, "glove": 0x8a5a33, "skin": 0xe5b590, "skin_rosy": 0xdb8f78, "hair": 0x9a8f80, "hair_dark": 0x4f463c,
+	"eye": 0x4f7a3a, "scarf_col": 0x6a6a5a,
+}
+## The colours the custom pieces are baked in; the shader swaps them for the chosen ones.
+const SKIN_BASE := 0xe5b590
+const HAIR_BASE := 0x9a8f80
+const HAIR_BASE_DARK := 0x4f463c
+## Hair and beard pieces (no mesh for "bald" and "none").
+const HAIRS := ["tousled", "cropped", "long", "braid", "bun", "crest", "curly", "bald"]
+const BEARDS := ["none", "short", "full", "moustache", "goatee"]
+## The face's shape keys: each moves part of the head (see morph_at). Weights -1 to 1.
+const MORPHS := ["head_w", "head_h", "head_d", "face_len", "jaw_w", "chin", "chin_w", "cheekbones", "cheeks",
+	"brow_ridge", "forehead", "eye_size", "eye_gap", "eye_height", "eye_tilt", "eye_depth",
+	"nose_len", "nose_w", "nose_height", "nose_bridge", "nose_tip", "mouth_w", "lips", "mouth_height", "ears", "ear_point"]
+## Where the eyes sit (the shader paints the irises round these).
+const EYE_AT := Vector3(0.04, 1.671, 0.085)
+const EYE_R := 0.0158
+
 ## Things that can be held, with the point that does the work (in grip space, for hit
 ## tests), which hand, and how it is carried when put away ("back" or "hip").
 const ITEMS := {
@@ -170,6 +196,7 @@ static func build_all(quality := 1.0) -> Array:
 		var m := build(LOOKS[id], quality)
 		print("  %s: %d triangles, %d ms" % [id, _tris(m), Time.get_ticks_msec() - t0])
 		out.append([path_of(id), m])
+	out.append_array(build_custom(quality))
 	for id: String in ITEMS:
 		var m := build_tool(id)
 		print("  tool %s: %d triangles" % [id, _tris(m)])
@@ -259,6 +286,9 @@ static func _body_sculpt(look: Dictionary) -> S.Sculpt:
 	sc.tag(T_SKIN).blend(0.03).soft(0.035)
 	sc.bone_chain([bi("chest"), bi("neck"), bi("head")], [0.0, 0.45, 1.0], Vector3(0, 1.45, 0), Vector3(0, 1.61, 0))
 	sc.cone(Vector3(0, 1.44, -0.014), Vector3(0, 1.60, -0.002), 0.056, 0.05)
+	if look.get("custom", false):
+		_face_sculpt(sc)
+		return sc
 	# ---- head: a face that has heard every one of his speeches
 	sc.bone(bi("head")).tag(T_SKIN).blend(0.03).soft(0.03)
 	sc.ell(Vector3(0, 1.686, -0.008), Vector3(0.106, 0.116, 0.116))              # skull
@@ -301,6 +331,345 @@ static func _body_sculpt(look: Dictionary) -> S.Sculpt:
 	return sc
 
 
+## The creator's head: finer than the brigands', with cheekbones, a jaw line, a proper nose
+## and lips, and room under the brows for open eyes. Bald (hair is a piece of its own).
+static func _face_sculpt(sc: S.Sculpt) -> void:
+	sc.bone(bi("head")).tag(T_SKIN).blend(0.03).soft(0.03)
+	sc.ell(Vector3(0, 1.69, -0.012), Vector3(0.102, 0.114, 0.118))             # cranium
+	sc.ell(Vector3(0, 1.646, 0.03), Vector3(0.08, 0.084, 0.084))               # face
+	sc.blend(0.026)
+	for side in [1.0, -1.0]:
+		sc.cone(Vector3(side * 0.07, 1.63, -0.012), Vector3(side * 0.028, 1.566, 0.066), 0.024, 0.017)  # jaw line
+		sc.ell(Vector3(side * 0.053, 1.653, 0.066), Vector3(0.027, 0.019, 0.022))  # cheekbones
+		sc.ell(Vector3(side * 0.044, 1.614, 0.058), Vector3(0.029, 0.029, 0.028))  # cheeks
+	sc.ball(Vector3(0, 1.566, 0.077), 0.0245)                                  # chin (forward: a profile, not a muzzle)
+	sc.blend(0.02)
+	sc.ell(Vector3(0, 1.699, 0.087), Vector3(0.07, 0.013, 0.026))              # brow ridge
+	# The nose: bridge, tip and the wings either side.
+	sc.blend(0.012)
+	sc.cone(Vector3(0, 1.684, 0.1), Vector3(0, 1.642, 0.119), 0.0085, 0.0105)
+	sc.ball(Vector3(0, 1.639, 0.118), 0.0125)
+	for side in [1.0, -1.0]:
+		sc.ball(Vector3(side * 0.0125, 1.636, 0.107), 0.009)
+	sc.blend(0.003)
+	for side in [1.0, -1.0]:
+		sc.ell(Vector3(side * 0.0068, 1.628, 0.113), Vector3(0.0038, 0.0028, 0.004))
+		sc.carve()                                                                # nostrils
+	# Lips: a fuller lower one, a bow above, the line between, and the groove under the nose.
+	sc.blend(0.016)
+	sc.ell(Vector3(0, 1.6, 0.086), Vector3(0.03, 0.024, 0.016))                # the mouth's mound, so the lips sit in the face
+	sc.blend(0.008)
+	sc.ell(Vector3(0, 1.6035, 0.1), Vector3(0.0208, 0.006, 0.0076))
+	sc.ell(Vector3(0, 1.5915, 0.0975), Vector3(0.0178, 0.0066, 0.008))
+	sc.blend(0.003)
+	sc.ell(Vector3(0, 1.598, 0.11), Vector3(0.0195, 0.0013, 0.012))
+	sc.carve()
+	sc.blend(0.006)
+	sc.ell(Vector3(0, 1.616, 0.1115), Vector3(0.0032, 0.008, 0.0028))
+	sc.carve()
+	# Sockets for the eyes.
+	sc.blend(0.014)
+	for side in [1.0, -1.0]:
+		sc.ell(Vector3(side * 0.04, 1.672, 0.1), Vector3(0.024, 0.0175, 0.0125))
+		sc.carve()
+	# Ears: the rim, and the bowl inside it.
+	sc.blend(0.012)
+	for side in [1.0, -1.0]:
+		sc.ell(Vector3(side * 0.1, 1.664, -0.006), Vector3(0.014, 0.03, 0.021), Vector3(0, side * 0.25, 0))
+	sc.blend(0.006)
+	for side in [1.0, -1.0]:
+		sc.ell(Vector3(side * 0.109, 1.662, -0.002), Vector3(0.006, 0.019, 0.012), Vector3(0, side * 0.25, 0))
+		sc.carve()
+
+
+## Hair, as a piece on the head bone. Painted in a neutral brown that the shader recolours.
+static func _hair(out: S.Builder, style: String, quality: float) -> void:
+	if style == "bald" or style == "":
+		return
+	var sc := S.Sculpt.new()
+	sc.bone(bi("head")).tag(T_HAIR).blend(0.02).soft(0.03)
+	var hairline := true
+	match style:
+		"tousled":
+			# Short and untidy, a fringe cut with a knife, one tuft that will not lie down.
+			sc.ell(Vector3(0, 1.725, -0.03), Vector3(0.114, 0.1, 0.122))
+			sc.ell(Vector3(0, 1.648, -0.066), Vector3(0.104, 0.088, 0.07))
+			for side in [1.0, -1.0]:
+				sc.cone(Vector3(side * 0.094, 1.71, 0.03), Vector3(side * 0.099, 1.63, 0.032), 0.026, 0.014)
+			sc.blend(0.014)
+			for f: Array in [[-0.055, -0.07, 0.03], [-0.012, -0.02, 0.032], [0.035, 0.03, 0.03], [0.07, 0.085, 0.022]]:
+				sc.cone(Vector3(f[0], 1.79, 0.02), Vector3(f[1], 1.728, 0.1), f[2], 0.011)
+			sc.cone(Vector3(0.018, 1.795, -0.03), Vector3(0.05, 1.842, -0.07), 0.026, 0.006)
+			sc.cone(Vector3(-0.04, 1.69, -0.13), Vector3(-0.05, 1.63, -0.15), 0.03, 0.008)
+			hairline = false
+		"cropped":
+			sc.ell(Vector3(0, 1.705, -0.018), Vector3(0.108, 0.106, 0.125))
+			sc.ell(Vector3(0, 1.645, -0.06), Vector3(0.105, 0.075, 0.074))
+			for side in [1.0, -1.0]:
+				sc.cone(Vector3(side * 0.097, 1.69, 0.035), Vector3(side * 0.099, 1.64, 0.035), 0.012, 0.009)
+		"long":
+			sc.ell(Vector3(0, 1.72, -0.025), Vector3(0.115, 0.104, 0.126))
+			sc.ell(Vector3(0, 1.6, -0.085), Vector3(0.112, 0.15, 0.07))
+			for side in [1.0, -1.0]:
+				sc.cone(Vector3(side * 0.1, 1.73, 0.01), Vector3(side * 0.118, 1.5, -0.02), 0.036, 0.028)
+				sc.cone(Vector3(side * 0.06, 1.8, 0.06), Vector3(side * 0.108, 1.69, 0.085), 0.024, 0.016)
+			sc.cone(Vector3(0, 1.55, -0.1), Vector3(0, 1.44, -0.115), 0.08, 0.05, Vector3(1.3, 1, 0.6))
+			sc.blend(0.004)
+			sc.ell(Vector3(0, 1.82, 0.02), Vector3(0.004, 0.012, 0.09))
+			sc.carve()
+		"braid":
+			sc.ell(Vector3(0, 1.718, -0.032), Vector3(0.11, 0.1, 0.122))
+			sc.ell(Vector3(0, 1.655, -0.075), Vector3(0.102, 0.08, 0.066))
+			sc.blend(0.008)
+			var path := [Vector3(0, 1.66, -0.135), Vector3(0, 1.6, -0.175), Vector3(0, 1.53, -0.2), Vector3(0, 1.46, -0.212), Vector3(0, 1.4, -0.215)]
+			var k := 0
+			for i in path.size() - 1:
+				for j in 3:
+					var t := (j + 0.5) / 3.0
+					var c: Vector3 = (path[i] as Vector3).lerp(path[i + 1], t)
+					var r := lerpf(0.027, 0.016, float(k) / 12.0)
+					sc.ell(c + Vector3(0.007 if k % 2 == 0 else -0.007, 0, 0), Vector3(r * 1.05, r * 0.95, r))
+					k += 1
+			sc.tag(T_CUFF).blend(0.004)
+			sc.ell(Vector3(0, 1.415, -0.215), Vector3(0.017, 0.008, 0.017))
+		"bun":
+			sc.ell(Vector3(0, 1.718, -0.03), Vector3(0.11, 0.1, 0.122))
+			sc.ell(Vector3(0, 1.655, -0.07), Vector3(0.102, 0.08, 0.068))
+			sc.blend(0.012)
+			sc.ball(Vector3(0, 1.8, -0.095), 0.044)
+			sc.ell(Vector3(0, 1.79, -0.09), Vector3(0.05, 0.016, 0.05), Vector3(-0.6, 0, 0))
+		"crest":
+			# Shaved close at the sides, a proud crest from brow to nape.
+			sc.ell(Vector3(0, 1.7, -0.02), Vector3(0.104, 0.108, 0.122))
+			sc.blend(0.02)
+			sc.cone(Vector3(0, 1.79, 0.07), Vector3(0, 1.835, -0.03), 0.026, 0.03, Vector3(0.55, 1, 1))
+			sc.cone(Vector3(0, 1.835, -0.03), Vector3(0, 1.75, -0.13), 0.03, 0.022, Vector3(0.55, 1, 1))
+			sc.cone(Vector3(0, 1.75, -0.13), Vector3(0, 1.66, -0.14), 0.022, 0.014, Vector3(0.6, 1, 1))
+		"curly":
+			sc.ell(Vector3(0, 1.716, -0.028), Vector3(0.112, 0.102, 0.124))
+			sc.blend(0.012)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 51
+			for i in 46:
+				var a := rng.randf() * TAU
+				var up := rng.randf_range(-0.15, 1.0)
+				var dir := Vector3(sin(a) * sqrt(1.0 - up * up), up, cos(a) * sqrt(1.0 - up * up))
+				if dir.z > 0.35 and dir.y < 0.55:
+					continue
+				var c := Vector3(0, 1.69, -0.02) + dir * Vector3(0.118, 0.122, 0.134)
+				sc.ball(c, rng.randf_range(0.024, 0.034))
+	if hairline:
+		# Keep the face clear: the forehead, temples and ears.
+		sc.blend(0.02)
+		sc.ell(Vector3(0, 1.66, 0.14), Vector3(0.082, 0.085, 0.085))
+		sc.carve()
+		if style != "long":
+			for side in [1.0, -1.0]:
+				sc.ell(Vector3(side * 0.112, 1.655, 0.0), Vector3(0.03, 0.034, 0.028))
+				sc.carve()
+	var hs := sc.mesh(0.0085 / quality, [AABB(Vector3(-0.22, 1.36, -0.3), Vector3(0.44, 0.56, 0.52))])
+	var base := S.hex(HAIR_BASE)
+	var dark := S.hex(HAIR_BASE_DARK)
+	sc.dress(hs, func(p: Vector3, _n: Vector3, tagw: PackedFloat32Array, _ao: float, o: S.Paint) -> void:
+		o.col = S.mixc(base, dark, S.ss(0.3, 0.72, S.noise3(p * Vector3(70, 22, 70))) * 0.75 + S.ss(1.62, 1.45, p.y) * 0.15)
+		o.kind = S.K_HAIR
+		o.spec = 0.22
+		if tagw[T_CUFF] > 0.5:
+			o.col = S.hex(0x6a4024)
+			o.kind = S.K_LEATHER
+		o.flutter = S.ss(1.62, 1.45, p.y) * 0.35)
+	out.add(hs)
+
+
+## A beard, as a piece on the head bone (same neutral brown as the hair).
+static func _beard(out: S.Builder, style: String, quality: float) -> void:
+	if style == "none" or style == "":
+		return
+	var sc := S.Sculpt.new()
+	sc.bone(bi("head")).tag(T_HAIR).blend(0.018).soft(0.02)
+	var moustache := true
+	match style:
+		"short":
+			sc.ell(Vector3(0, 1.585, 0.05), Vector3(0.082, 0.046, 0.066))
+			sc.ball(Vector3(0, 1.562, 0.074), 0.026)
+		"full":
+			sc.ell(Vector3(0, 1.578, 0.05), Vector3(0.09, 0.058, 0.074))
+			sc.cone(Vector3(0, 1.56, 0.075), Vector3(0, 1.49, 0.09), 0.04, 0.016)
+			for side in [1.0, -1.0]:
+				sc.cone(Vector3(side * 0.075, 1.64, 0.02), Vector3(side * 0.07, 1.6, 0.04), 0.016, 0.02)
+		"moustache":
+			pass
+		"goatee":
+			sc.ball(Vector3(0, 1.565, 0.074), 0.024)
+			sc.cone(Vector3(0, 1.56, 0.08), Vector3(0, 1.535, 0.088), 0.018, 0.008)
+			moustache = false
+			sc.cone(Vector3(0.0, 1.592, 0.103), Vector3(0.0, 1.578, 0.098), 0.005, 0.006)
+	if moustache:
+		sc.blend(0.01)
+		for side in [1.0, -1.0]:
+			sc.cone(Vector3(side * 0.006, 1.612, 0.112), Vector3(side * 0.03, 1.598, 0.098), 0.0085, 0.006)
+	if style == "goatee":
+		for side in [1.0, -1.0]:
+			sc.cone(Vector3(side * 0.006, 1.612, 0.112), Vector3(side * 0.026, 1.6, 0.1), 0.006, 0.004)
+	# Room for the mouth.
+	sc.blend(0.006)
+	sc.ell(Vector3(0, 1.598, 0.118), Vector3(0.02, 0.0075, 0.03))
+	sc.carve()
+	if style != "moustache":
+		sc.blend(0.015)
+		sc.ell(Vector3(0, 1.67, 0.08), Vector3(0.1, 0.045, 0.07))
+		sc.carve()
+	var bs := sc.mesh(0.0065 / quality, [AABB(Vector3(-0.15, 1.45, -0.06), Vector3(0.3, 0.24, 0.22))])
+	var base := S.hex(HAIR_BASE)
+	var dark := S.hex(HAIR_BASE_DARK)
+	sc.dress(bs, func(p: Vector3, _n: Vector3, _tagw: PackedFloat32Array, _ao: float, o: S.Paint) -> void:
+		o.col = S.mixc(base, dark, S.ss(0.3, 0.72, S.noise3(p * Vector3(90, 30, 90))) * 0.7)
+		o.kind = S.K_HAIR
+		o.spec = 0.16)
+	out.add(bs)
+
+
+# ------------------------------------------------------------------ the face's shape keys
+
+static func _ball(p: Vector3, c: Vector3, r: float) -> float:
+	var q := (p - c).length_squared() / (r * r)
+	if q >= 1.0:
+		return 0.0
+	return (1.0 - q) * (1.0 - q)
+
+
+static func _ellw(p: Vector3, c: Vector3, rad: Vector3) -> float:
+	var q := ((p - c) / rad).length_squared()
+	if q >= 1.0:
+		return 0.0
+	return (1.0 - q) * (1.0 - q)
+
+
+## 1 within r_in of c, easing to exactly 0 at r_out.
+static func _plateau(p: Vector3, c: Vector3, r_in: float, r_out: float) -> float:
+	var d := p.distance_to(c)
+	if d >= r_out:
+		return 0.0
+	return smoothstep(r_out, r_in, d)
+
+
+## How far MORPHS[i] at full weight moves the head's rest point p.
+static func morph_at(i: int, p: Vector3) -> Vector3:
+	var s := 1.0 if p.x >= 0.0 else -1.0
+	var ax := absf(p.x)
+	var eye := Vector3(s * EYE_AT.x, EYE_AT.y, EYE_AT.z)
+	match i:
+		0:  # head_w
+			return Vector3(p.x * 0.09 * smoothstep(1.53, 1.62, p.y), 0, 0)
+		1:  # head_h
+			return Vector3(0, (p.y - 1.64) * 0.18 * smoothstep(1.64, 1.72, p.y), 0)
+		2:  # head_d
+			return Vector3(0, 0, minf(0.0, p.z + 0.01) * 0.14 * smoothstep(1.56, 1.64, p.y))
+		3:  # face_len
+			return Vector3(0, -0.016 * smoothstep(1.66, 1.6, p.y) * smoothstep(1.505, 1.56, p.y) * smoothstep(-0.04, 0.04, p.z), 0)
+		4:  # jaw_w
+			return Vector3(p.x * 0.2 * smoothstep(1.66, 1.6, p.y) * smoothstep(1.505, 1.55, p.y) * smoothstep(-0.07, 0.0, p.z), 0, 0)
+		5:  # chin
+			var w := _ball(p, Vector3(0, 1.566, 0.072), 0.042)
+			return Vector3(0, -0.004 * w, 0.012 * w)
+		6:  # chin_w
+			return Vector3(p.x * 0.45 * _ball(p, Vector3(0, 1.568, 0.068), 0.045), 0, 0)
+		7:  # cheekbones
+			return Vector3(s * 0.6, 0.15, 0.5).normalized() * 0.007 * _ball(p, Vector3(s * 0.054, 1.652, 0.068), 0.03)
+		8:  # cheeks
+			return Vector3(s * 0.7, -0.1, 0.45).normalized() * 0.008 * _ball(p, Vector3(s * 0.046, 1.612, 0.062), 0.034)
+		9:  # brow_ridge
+			var w := _ellw(p, Vector3(0, 1.699, 0.095), Vector3(0.085, 0.02, 0.045))
+			return Vector3(0, 0.0015 * w, 0.006 * w)
+		10:  # forehead
+			return Vector3(0, 0, 0.014 * smoothstep(1.7, 1.79, p.y) * smoothstep(0.0, 0.09, p.z))
+		11:  # eye_size
+			return (p - eye) * 0.2 * _plateau(p, eye, 0.019, 0.036)
+		12:  # eye_gap
+			return Vector3(s * 0.006 * _plateau(p, eye, 0.02, 0.038), 0, 0)
+		13:  # eye_height
+			return Vector3(0, 0.006 * _plateau(p, eye, 0.02, 0.038), 0)
+		14:  # eye_tilt: the outer corners up
+			var q := p - eye
+			var a := s * 0.18
+			var r := Vector3(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a), q.z)
+			return (r - q) * _plateau(p, eye, 0.02, 0.036)
+		15:  # eye_depth
+			return Vector3(0, 0, -0.005 * _plateau(p, eye, 0.018, 0.034))
+		16:  # nose_len
+			return Vector3(0, 0, 0.012 * _ellw(p, Vector3(0, 1.65, 0.112), Vector3(0.024, 0.04, 0.03)))
+		17:  # nose_w
+			return Vector3(p.x * 0.4 * _ellw(p, Vector3(0, 1.64, 0.11), Vector3(0.028, 0.03, 0.03)), 0, 0)
+		18:  # nose_height
+			return Vector3(0, 0.008 * _ellw(p, Vector3(0, 1.638, 0.115), Vector3(0.026, 0.022, 0.026)), 0)
+		19:  # nose_bridge
+			return Vector3(0, 0, 0.006 * _ellw(p, Vector3(0, 1.672, 0.102), Vector3(0.014, 0.022, 0.02)))
+		20:  # nose_tip: turned up
+			return Vector3(0, 0.006, -0.002) * _ball(p, Vector3(0, 1.638, 0.122), 0.016)
+		21:  # mouth_w
+			return Vector3(p.x * 0.3 * _ellw(p, Vector3(0, 1.598, 0.1), Vector3(0.036, 0.016, 0.03)), 0, 0)
+		22:  # lips
+			var w := _ellw(p, Vector3(0, 1.598, 0.103), Vector3(0.026, 0.013, 0.02))
+			return Vector3(0, (p.y - 1.598) * 0.35 * w, 0.004 * w)
+		23:  # mouth_height
+			return Vector3(0, 0.006 * _ellw(p, Vector3(0, 1.598, 0.1), Vector3(0.04, 0.02, 0.035)), 0)
+		24:  # ears
+			var c := Vector3(s * 0.1, 1.664, -0.006)
+			return (p - c) * 0.35 * _plateau(p, c, 0.03, 0.045) * smoothstep(0.075, 0.088, ax)
+		25:  # ear_point: tips up, out and back
+			var w := _ball(p, Vector3(s * 0.112, 1.69, -0.016), 0.02) * smoothstep(0.08, 0.09, ax)
+			return Vector3(s * 0.35, 1.0, -0.45).normalized() * 0.02 * w
+	return Vector3.ZERO
+
+
+static func custom_path(part: String) -> String:
+	return DIR + "hero_custom_" + part + ".res"
+
+
+## Whether the creator's pieces have been baked (tools/build_chars.gd).
+static func custom_baked() -> bool:
+	return ResourceLoader.exists(custom_path("body")) and ResourceLoader.exists(custom_path("head"))
+
+
+static var _part_cache := {}
+
+## A baked custom piece ("body", "head", "hair_long", "beard_full"...), or null if there is none.
+static func custom_part(part: String) -> Mesh:
+	if no_mesh:
+		return null
+	if _part_cache.has(part):
+		return _part_cache[part]
+	var m: Mesh = null
+	if ResourceLoader.exists(custom_path(part)):
+		m = load(custom_path(part))
+	_part_cache[part] = m
+	return m
+
+
+## [[path, ArrayMesh], ...]: the creator's body, head (with its shape keys), hair and beards.
+static func build_custom(quality := 1.0) -> Array:
+	var out: Array = []
+	var hb := S.Builder.new()
+	var body := build(CUSTOM, quality, hb)
+	out.append([custom_path("body"), body])
+	var t0 := Time.get_ticks_msec()
+	out.append([custom_path("head"), hb.build_morphed(MORPHS, morph_at)])
+	print("  custom head: %d triangles, shape keys %d ms" % [hb.tri_count(), Time.get_ticks_msec() - t0])
+	for id: String in HAIRS:
+		var b := S.Builder.new()
+		_hair(b, id, quality)
+		if b.v.size() > 0:
+			out.append([custom_path("hair_" + id), b.build_morphed(MORPHS, morph_at)])
+			print("  hair %s: %d triangles" % [id, b.tri_count()])
+	for id: String in BEARDS:
+		var b := S.Builder.new()
+		_beard(b, id, quality)
+		if b.v.size() > 0:
+			out.append([custom_path("beard_" + id), b.build_morphed(MORPHS, morph_at)])
+			print("  beard %s: %d triangles" % [id, b.tri_count()])
+	return out
+
+
 ## The left arm: padded sleeve, leather bracer. (The right is its mirror image.)
 static func _arm_sculpt(look: Dictionary) -> S.Sculpt:
 	var sc := S.Sculpt.new()
@@ -338,8 +707,11 @@ static func _quilt(p: Vector3, across: float, along: float) -> float:
 	return maxf(S.ss(0.78, 0.97, u), S.ss(0.88, 0.99, v) * 0.6)
 
 
-static func build(look: Dictionary, quality := 1.0) -> ArrayMesh:
+## head_out: if given (the creator's squire), the head, eyes and lids go there instead.
+static func build(look: Dictionary, quality := 1.0, head_out: S.Builder = null) -> ArrayMesh:
 	var out := S.Builder.new()
+	var custom: bool = look.get("custom", false)
+	var hb: S.Builder = head_out if head_out != null else out
 	var coat := _c(look, "coat")
 	var coat_dark := _c(look, "coat_dark")
 	var jerkin: bool = look.armour == "jerkin"
@@ -385,8 +757,8 @@ static func build(look: Dictionary, quality := 1.0) -> ArrayMesh:
 			if look.freckles and p.z > 0.07 and absf(p.y - 1.645) < 0.03:
 				var fr := S.noise3(p * 140.0)
 				sc_ = S.mixc(sc_, S.hex(0xa8603e), S.ss(0.72, 0.8, fr) * S.ss(0.03, 0.0, absf(p.y - 1.645)) * 0.6)
-			# The mouth: a small, patient smile.
-			if p.z > 0.07 and absf(p.x) < 0.03:
+			# The mouth: a small, patient smile. (The creator's face has its lips painted by the shader.)
+			if not custom and p.z > 0.07 and absf(p.x) < 0.03:
 				var smile := 1.598 + p.x * p.x * 9.0
 				sc_ = S.mixc(sc_, S.hex(0x8e4438), S.ss(0.006, 0.002, absf(p.y - smile)) * S.ss(0.03, 0.018, absf(p.x)))
 			var hc := S.mixc(_c(look, "hair"), _c(look, "hair_dark"), S.ss(0.3, 0.72, S.noise3(p * Vector3(70, 22, 70))) * 0.75)
@@ -400,11 +772,11 @@ static func build(look: Dictionary, quality := 1.0) -> ArrayMesh:
 	var body := body_sc.mesh(0.024 / quality, [], func(p: Vector3) -> bool:
 		return p.y < 1.5)
 	body_sc.dress(body, paint_body)
-	var head := body_sc.mesh(0.0115 / quality, [AABB(Vector3(-0.2, 1.44, -0.22), Vector3(0.4, 0.46, 0.42))], func(p: Vector3) -> bool:
+	var head := body_sc.mesh((0.0062 if custom else 0.0115) / quality, [AABB(Vector3(-0.2, 1.44, -0.22), Vector3(0.4, 0.46, 0.42))], func(p: Vector3) -> bool:
 		return p.y > 1.48)
 	body_sc.dress(head, paint_body)
 	out.add(body)
-	out.add(head)
+	hb.add(head)
 	print("    body %d, head %d" % [body.tri_count(), head.tri_count()])
 
 	# ---- arms and hands (left, then the right as its mirror image)
@@ -452,28 +824,39 @@ static func build(look: Dictionary, quality := 1.0) -> ArrayMesh:
 	_kit(out, look, body_sc, quality)
 	print("    + clothes and kit %d" % out.tri_count())
 	# ---- eyes: big enough to read at a distance, under lids that have seen it all before
+	# (the creator's are more awake, have a lower lid too, and get their irises from the shader)
 	var skin := _c(look, "skin")
 	for side in [1.0, -1.0]:
 		var at := Vector3(side * 0.04, 1.671, 0.085)
-		var eye := S.sphere(0.0158, 14, 10)
+		var eye := S.sphere(EYE_R, 20, 14) if custom else S.sphere(0.0158, 14, 10)
 		eye.fill(Color(0.96, 0.95, 0.92), 0.6, 0.0, S.K_EYE, bi("head"))
 		var iris := _c(look, "eye")
-		eye.repaint(func(p: Vector3, _n: Vector3, old: Color) -> Color:
-			var d := p.normalized().z
-			var c := S.mixc(Color(0.95, 0.94, 0.9), iris, S.ss(0.72, 0.77, d))
-			c = S.mixc(c, iris.darkened(0.45), S.ss(0.8, 0.86, d) * 0.5)
-			c = S.mixc(c, S.hex(0x120c08), S.ss(0.92, 0.95, d))
-			return Color(c.r, c.g, c.b, old.a))
+		if not custom:
+			eye.repaint(func(p: Vector3, _n: Vector3, old: Color) -> Color:
+				var d := p.normalized().z
+				var c := S.mixc(Color(0.95, 0.94, 0.9), iris, S.ss(0.72, 0.77, d))
+				c = S.mixc(c, iris.darkened(0.45), S.ss(0.8, 0.86, d) * 0.5)
+				c = S.mixc(c, S.hex(0x120c08), S.ss(0.92, 0.95, d))
+				return Color(c.r, c.g, c.b, old.a))
 		eye.xform(Transform3D(Basis(Vector3.UP, side * 0.1), at))
-		out.add(eye)
+		hb.add(eye)
 		# The upper lid, with a dark line of lashes along its edge.
-		var lid := S.sphere(0.0172, 12, 8)
+		var lid := S.sphere(0.0172, 16 if custom else 12, 10 if custom else 8)
 		lid.fill(skin, 0.1, 0.0, S.K_SKIN, bi("head"))
 		lid.repaint(func(p: Vector3, _n: Vector3, old: Color) -> Color:
 			var c := S.mixc(skin.darkened(0.08), S.hex(0x2a1a12), S.ss(-0.004, -0.009, p.y))
 			return Color(c.r, c.g, c.b, old.a))
-		lid.xform(Transform3D(Basis(Vector3.UP, side * 0.1) * Basis(Vector3(1, 0, 0), 0.32) * Basis.from_scale(Vector3(1.05, 0.62, 1.0)), at + Vector3(0, 0.0085, 0.0)))
-		out.add(lid)
+		var lift := 0.0122 if custom else 0.0085
+		lid.xform(Transform3D(Basis(Vector3.UP, side * 0.1) * Basis(Vector3(1, 0, 0), 0.32) * Basis.from_scale(Vector3(1.05, 0.62, 1.0)), at + Vector3(0, lift, 0.0)))
+		hb.add(lid)
+		if custom:
+			var low := S.sphere(0.0168, 16, 10)
+			low.fill(skin, 0.1, 0.0, S.K_SKIN, bi("head"))
+			low.repaint(func(p: Vector3, _n: Vector3, old: Color) -> Color:
+				var c := S.mixc(skin.darkened(0.03), skin.darkened(0.16), S.ss(0.004, 0.008, p.y) * 0.5)
+				return Color(c.r, c.g, c.b, old.a))
+			low.xform(Transform3D(Basis(Vector3.UP, side * 0.1) * Basis(Vector3(1, 0, 0), -0.3) * Basis.from_scale(Vector3(1.02, 0.4, 0.95)), at + Vector3(0, -0.0138, -0.0012)))
+			hb.add(low)
 	return out.build()
 
 

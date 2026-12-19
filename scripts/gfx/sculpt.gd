@@ -1389,6 +1389,49 @@ class Builder:
 	## The finished mesh. Rest positions ride along in CUSTOM0 for the shader's painted detail.
 	## `skinned` false leaves the bones out (a rigid piece that hangs on a joint by itself).
 	func build(skinned := true) -> ArrayMesh:
+		var mesh := ArrayMesh.new()
+		var fmt := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _arrays(skinned), [], {}, fmt)
+		return mesh
+
+	## The finished mesh with blend shapes, one per name: `field` is a Callable(i: int, p: Vector3)
+	## -> Vector3, how far the i-th shape at full weight moves the rest point p (exactly zero
+	## where it does not reach). Normals turn with the field (its Jacobian, by small steps).
+	## The shapes are stored whole ("normalized" mode), so weights from -1 to 1 all work.
+	func build_morphed(names: Array, field: Callable, skinned := true) -> ArrayMesh:
+		var arrays := _arrays(skinned)
+		var shapes: Array = []
+		var h := 0.0012
+		var nv := v.size()
+		for mi in names.size():
+			var pv := PackedVector3Array(v)
+			var nn := PackedVector3Array(n)
+			for i in nv:
+				var p := v[i]
+				var d: Vector3 = field.call(mi, p)
+				if d == Vector3.ZERO:
+					continue
+				var gx: Vector3 = (field.call(mi, p + Vector3(h, 0, 0)) - d) / h
+				var gy: Vector3 = (field.call(mi, p + Vector3(0, h, 0)) - d) / h
+				var gz: Vector3 = (field.call(mi, p + Vector3(0, 0, h)) - d) / h
+				var j := Basis(Vector3(1, 0, 0) + gx, Vector3(0, 1, 0) + gy, Vector3(0, 0, 1) + gz)
+				pv[i] = p + d
+				if absf(j.determinant()) > 1e-5:
+					nn[i] = (j.inverse().transposed() * n[i]).normalized()
+			var sa := []
+			sa.resize(Mesh.ARRAY_MAX)
+			sa[Mesh.ARRAY_VERTEX] = pv
+			sa[Mesh.ARRAY_NORMAL] = nn
+			shapes.append(sa)
+		var mesh := ArrayMesh.new()
+		mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+		for nm in names:
+			mesh.add_blend_shape(StringName(nm))
+		var fmt := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes, {}, fmt)
+		return mesh
+
+	func _arrays(skinned: bool) -> Array:
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = v
@@ -1417,7 +1460,4 @@ class Builder:
 			gi[t + 2] = idx[t + 1]
 			t += 3
 		arrays[Mesh.ARRAY_INDEX] = gi
-		var mesh := ArrayMesh.new()
-		var fmt := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, fmt)
-		return mesh
+		return arrays

@@ -17,7 +17,13 @@
 #   the body), arc (degrees), lunge (metres moved during the strike), kind ("bite" |
 #   "blunt" | "claw" | "blade" | "crush": crush cannot be blocked), power (knockback),
 #   cd (cooldown), min/max (distance it is used at), speed (the boar's charge),
-#   armour (cannot be staggered out of it), then (the next blow of a combo), weapon.
+#   armour (cannot be staggered out of it), then (the next blow of a combo), weapon,
+#   perilous ("thrust" | "sweep" | "grab": no guard stops it; a red warning shows).
+#
+# Posture: every creature has a bar that fills as it takes blows and has its own blows
+# deflected. It drains again by itself (slower the more hurt it is, faster behind a guard).
+# Full, it breaks: the creature reels and is wide open for a deathblow (combat.gd) until it
+# gathers itself.
 extends RefCounted
 
 const M = preload("res://scripts/core/mathx.gd")
@@ -50,17 +56,26 @@ static func update(c, cb, dt: float) -> void:
 		c.blocking = false
 		if c.act == "block":
 			c.act = ""
-	# Poise comes back once it has been left alone for a moment.
-	c.poise_t += dt
-	if c.poise_t > 1.5:
-		c.poise = minf(c.stats.poise, c.poise + c.stats.poise * 0.4 * dt)
+	c.perilous_t = maxf(0.0, c.perilous_t - dt)
+	# Posture drains once it has been left alone for a moment; a hurt creature steadies slower.
+	c.posture_t += dt
+	if not c.broken and c.posture_t > (0.8 if c.blocking else 1.4):
+		var steady: float = 0.3 + 0.7 * clampf(c.vitals.health / maxf(float(c.vitals.health_max), 1.0), 0.0, 1.0)
+		c.posture = maxf(0.0, c.posture - c.posture_max * 0.13 * steady * (2.0 if c.blocking else 1.0) * dt)
+	if c.posture_t > 1.6:
+		c.guard_n = 0
 	if not c.alive():
 		c.dead_t += dt
 		_drive(c, cb, dt, 0.0, 0.0)
 		return
-	# Reactions run out by themselves.
+	# Reactions run out by themselves. Broken and not finished off: back on its feet, shaken.
 	if (c.act == "hit" or c.act == "stagger") and c.act_t >= c.act_dur:
 		c.act = ""
+		if c.broken:
+			c.broken = false
+			c.posture = c.posture_max * 0.4
+			c.posture_t = 0.0
+			c.drive.move = ""
 		if c.state == "attack":
 			_end_attack(c, cb)
 	if c.think_t <= 0.0:
@@ -419,6 +434,31 @@ static func _end_attack(c, cb) -> void:
 	cb.drop_token(c)
 	if c.state == "attack":
 		_go(c, "siege" if c.raid and c.target is Dictionary else "fight")
+
+
+## Straight back at the squire after deflecting a blow: the opening move, with half the tell.
+static func counter(c, cb) -> void:
+	if not c.alive() or c.broken:
+		return
+	var first: Dictionary = {}
+	for a: Dictionary in c.stats.attacks:
+		if a.max <= 0.0 or a.has("perilous"):
+			continue
+		if a.has("weapon") and a.weapon != c.weapon():
+			continue
+		first = a
+		break
+	if first.is_empty():
+		return
+	c.has_token = true
+	c.attack = first
+	c.hit_done = false
+	c.blocking = false
+	_go(c, "attack")
+	c.set_act("windup", float(first.tele) * 0.5)
+	c.drive.side = 1.0 if randf() < 0.5 else -1.0
+	c.drive.move = first.id
+	cb.telegraph(c, first)
 
 
 ## Knocked out of an attack (a parry, a broken guard).

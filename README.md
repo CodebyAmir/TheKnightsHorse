@@ -49,6 +49,8 @@ dice, then shape the rest:
 - **Nose & mouth**: length, width, height, bridge, tip; mouth width, lips, height, lip colour.
 - **Hair**: eight styles (bare included), sixteen colours, four beards, stubble.
 - **Skin & paint**: twelve skin tones, freckles, blush, six kinds of face paint, five scars.
+- **Outfit**: a dagged cowl, a plain one, the hood up (it hides the hair) or a bare neck; dyes
+  for the jacket, the cowl and hood, the trousers (sixteen cloth colours) and the leather (eight).
 - **Height**, on the Start tab.
 
 Drag the squire to turn them round, use the wheel to look closer (right stick on a pad);
@@ -139,8 +141,9 @@ The result is a single file, `build\TheKnightsHorse.exe`, that can be copied any
   creatures, their AI, spawning, camps and raids.
 - The people are sculpted in code by `scripts\actors\hero_model.gd` and kept in
   `models\chars\*.res`; the creator's squire comes in pieces (body, a head with 26 shape
-  keys, each hairstyle and beard) and is painted by `shaders\hero.gdshader` (eyes, brows,
-  make-up, freckles, paint, scars). After changing the model file, run
+  keys, each hairstyle, beard and cowl) and is painted by `shaders\hero.gdshader` (eyes, brows,
+  make-up, freckles, paint, scars, and the clothes' dyes, which find each garment by its baked
+  colour and height). After changing the model file, run
   `"$G" --headless --path . --script res://tools/build_chars.gd -- --only=hero`.
 - `scripts\survival`: items, inventory, gathering, crafting, building, needs, saves, and Sir
   Osric's lines at home (`lines_home.gd`). `scripts\survival\ui`: HUD, menus and screens.

@@ -194,7 +194,7 @@ func _creator() -> void:
 	await _shot("creator_start")
 	var c = game.creator
 	# [preset, tab, label]
-	for step in [[1, "head", "face"], [1, "eyes", "eyes"], [5, "hair", "hair"], [6, "skin", "paint"], [2, "start", "hob"]]:
+	for step in [[1, "eyes", "eyes"], [5, "hair", "hair"], [1, "outfit", "rowan_outfit"], [7, "outfit", "fen_outfit"], [4, "outfit", "bram_outfit"], [2, "start", "hob"]]:
 		c._pick_preset(int(step[0]))
 		c._set_tab(str(step[1]))
 		await _wait(1.6)

@@ -1401,16 +1401,19 @@ class Builder:
 	func build_morphed(names: Array, field: Callable, skinned := true) -> ArrayMesh:
 		var arrays := _arrays(skinned)
 		var shapes: Array = []
+		var kept: Array = []  # names of the shapes that move something in this piece
 		var h := 0.0012
 		var nv := v.size()
 		for mi in names.size():
 			var pv := PackedVector3Array(v)
 			var nn := PackedVector3Array(n)
+			var moved := false
 			for i in nv:
 				var p := v[i]
 				var d: Vector3 = field.call(mi, p)
-				if d == Vector3.ZERO:
+				if d.length_squared() < 1e-14:
 					continue
+				moved = true
 				var gx: Vector3 = (field.call(mi, p + Vector3(h, 0, 0)) - d) / h
 				var gy: Vector3 = (field.call(mi, p + Vector3(0, h, 0)) - d) / h
 				var gz: Vector3 = (field.call(mi, p + Vector3(0, 0, h)) - d) / h
@@ -1418,14 +1421,20 @@ class Builder:
 				pv[i] = p + d
 				if absf(j.determinant()) > 1e-5:
 					nn[i] = (j.inverse().transposed() * n[i]).normalized()
+			# A shape that moves nothing here (the face's keys on a cowl round the shoulders)
+			# would only be a full copy of the piece: leave it out. Whoever sets it by name
+			# finds no such shape and moves on.
+			if not moved:
+				continue
 			var sa := []
 			sa.resize(Mesh.ARRAY_MAX)
 			sa[Mesh.ARRAY_VERTEX] = pv
 			sa[Mesh.ARRAY_NORMAL] = nn
 			shapes.append(sa)
+			kept.append(names[mi])
 		var mesh := ArrayMesh.new()
 		mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
-		for nm in names:
+		for nm in kept:
 			mesh.add_blend_shape(StringName(nm))
 		var fmt := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes, {}, fmt)

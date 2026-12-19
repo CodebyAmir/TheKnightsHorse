@@ -15,26 +15,38 @@ uniform float bounce = 0.16;
 uniform vec3 sky_col : source_color = vec3(0.62, 0.78, 0.98);
 uniform vec3 ground_col : source_color = vec3(0.30, 0.33, 0.20);
 
-uniform vec3 skin_base : source_color = vec3(0.898, 0.71, 0.565);
-uniform vec3 skin_col : source_color = vec3(0.898, 0.71, 0.565);
-uniform vec3 hair_base : source_color = vec3(0.604, 0.561, 0.502);
-uniform vec3 hair_col : source_color = vec3(0.478, 0.247, 0.125);
-uniform vec3 iris_col : source_color = vec3(0.31, 0.48, 0.23);
+// The creator's colours are plain sRGB numbers (no source_color: Godot would make them
+// linear on the way in, and to_linear below would do it again, squaring every difference).
+uniform vec3 skin_base = vec3(0.898, 0.71, 0.565);
+uniform vec3 skin_col = vec3(0.898, 0.71, 0.565);
+uniform vec3 hair_base = vec3(0.604, 0.561, 0.502);
+uniform vec3 hair_col = vec3(0.478, 0.247, 0.125);
+uniform vec3 iris_col = vec3(0.31, 0.48, 0.23);
 uniform float iris_size = 1.0;
 uniform float pupil = 0.4;
-uniform vec3 brow_col : source_color = vec3(0.36, 0.18, 0.08);
+uniform vec3 brow_col = vec3(0.36, 0.18, 0.08);
 uniform float brow_shape = 0.0;   // 0 soft, 1 arched, 2 stern, 3 straight
 uniform float brow_thick = 0.5;
 uniform float brow_lift = 0.0;    // -1..1
 uniform float freckles = 0.0;
 uniform float blush = 0.25;
 uniform float lip_tint = 0.3;
-uniform vec3 lip_col : source_color = vec3(0.72, 0.36, 0.32);
+uniform vec3 lip_col = vec3(0.72, 0.36, 0.32);
 uniform float liner = 0.0;
 uniform float shadow = 0.0;
-uniform vec3 shadow_col : source_color = vec3(0.45, 0.3, 0.38);
+uniform vec3 shadow_col = vec3(0.45, 0.3, 0.38);
+// Dyes for the clothes: each garment is found by its baked colour (hue) and height and
+// swapped for the chosen one. *_base are the colours the pieces were baked in.
+uniform vec3 coat_base = vec3(0.235, 0.463, 0.522);
+uniform vec3 coat_col = vec3(0.235, 0.463, 0.522);
+uniform vec3 hood_base = vec3(0.769, 0.384, 0.176);
+uniform vec3 hood_col = vec3(0.769, 0.384, 0.176);
+uniform vec3 pants_base = vec3(0.357, 0.275, 0.212);
+uniform vec3 pants_col = vec3(0.357, 0.275, 0.212);
+uniform vec3 leather_base = vec3(0.486, 0.294, 0.161);
+uniform vec3 leather_col = vec3(0.486, 0.294, 0.161);
 uniform float paint = 0.0;        // 0 none, 1 mask, 2 cheek stripes, 3 chin line, 4 half, 5 brow dots, 6 tear
-uniform vec3 paint_col : source_color = vec3(0.16, 0.3, 0.6);
+uniform vec3 paint_col = vec3(0.16, 0.3, 0.6);
 uniform float scar = 0.0;         // 0 none, 1 brow, 2 cheek, 3 lip, 4 nose, 5 jaw
 uniform float stubble = 0.0;
 uniform float age = 0.0;          // 0..1: lines round the eyes and mouth
@@ -64,6 +76,34 @@ vec3 to_linear(vec3 c) {
 	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
 }
 
+// Recolour a baked colour b (linear) that was painted round ref (sRGB) to col (sRGB):
+// brightness and shading from b, the hue from col, and `keep` of how b leaned away
+// from ref (rosy cheeks, sun-faded folds). A plain per-channel ratio would multiply a
+// teal's tiny red by nine on the way to red, and the jacket would glow.
+vec3 recolor(vec3 b, vec3 ref_srgb, vec3 col_srgb, float keep) {
+	vec3 ref = max(to_linear(ref_srgb), vec3(1e-4));
+	vec3 col = to_linear(col_srgb);
+	vec3 lw = vec3(0.2126, 0.7152, 0.0722);
+	float lb = max(dot(b, lw), 1e-5);
+	float lr = max(dot(ref, lw), 1e-4);
+	vec3 lean = clamp((b / lb) / (ref / lr), vec3(0.5), vec3(2.0));
+	return col * (lb / lr) * mix(vec3(1.0), lean, keep);
+}
+float hue_of(vec3 c) {
+	float mx = max(c.r, max(c.g, c.b));
+	float mn = min(c.r, min(c.g, c.b));
+	float d = mx - mn + 1e-5;
+	float h = mx == c.r ? (c.g - c.b) / d : (mx == c.g ? 2.0 + (c.b - c.r) / d : 4.0 + (c.r - c.g) / d);
+	return fract(h / 6.0);
+}
+float sat_of(vec3 c) {
+	float mx = max(c.r, max(c.g, c.b));
+	return (mx - min(c.r, min(c.g, c.b))) / (mx + 1e-5);
+}
+float hue_gap(float a, float b) {
+	float d = abs(a - b);
+	return min(d, 1.0 - d);
+}
 // Distance from p to the segment a-b (2D).
 float seg(vec2 p, vec2 a, vec2 b) {
 	vec2 pa = p - a;
@@ -138,16 +178,30 @@ void fragment() {
 		base *= 1.0 + d * ((broad - 0.5) * 0.16 + (fine - 0.5) * 0.10 * ff);
 	} else if (kind < 1.5) {
 		// Hair: the chosen colour, long strands, and a sheen band across the crown.
-		base = base / to_linear(hair_base) * to_linear(hair_col);
+		base = recolor(base, hair_base, hair_col, 0.3);
 		float st = vnoise(vec3(p.x * 85.0, p.y * 5.0, p.z * 85.0));
 		float st2 = vnoise(vec3(p.x * 30.0, p.y * 2.5, p.z * 30.0));
 		float ff = clamp(1.0 - px * 60.0, 0.0, 1.0);
 		base *= 1.0 + d * ((st - 0.5) * 0.34 * ff + (st2 - 0.5) * 0.26);
 	} else if (kind < 2.5) {
+		// Leather (belt, boots, gloves, satchel, straps): all of it takes the leather dye.
+		base = recolor(base, leather_base, leather_col, 0.3);
 		float g = vnoise(p * 160.0);
 		float ff = clamp(1.0 - px * 110.0, 0.0, 1.0);
 		base *= 1.0 + d * ((broad - 0.5) * 0.30 + (g - 0.5) * 0.14 * ff);
 	} else if (kind < 3.5) {
+		// Cloth: the jacket by its blue-green, the cowl (high) and the trousers (low) by their
+		// warm brown-orange. The turnip, rope and leaf are other hues and keep their own.
+		vec3 lb = base;
+		float hue = hue_of(COLOR.rgb);
+		float sat_ok = smoothstep(0.1, 0.2, sat_of(COLOR.rgb));
+		float w_coat = smoothstep(0.07, 0.04, hue_gap(hue, hue_of(coat_base))) * sat_ok;
+		float warm = smoothstep(0.045, 0.03, hue_gap(hue, 0.062)) * sat_ok;
+		float w_hood = warm * smoothstep(1.12, 1.2, p.y);
+		float w_pants = warm * smoothstep(1.12, 1.04, p.y);
+		base = mix(base, recolor(lb, coat_base, coat_col, 0.2), w_coat);
+		base = mix(base, recolor(lb, hood_base, hood_col, 0.2), w_hood);
+		base = mix(base, recolor(lb, pants_base, pants_col, 0.2), w_pants);
 		float w = sin(p.y * 520.0) * sin((p.x + p.z) * 520.0);
 		float ff = clamp(1.0 - px * 330.0, 0.0, 1.0);
 		base *= 1.0 + d * ((broad - 0.5) * 0.22 + w * 0.06 * ff);
@@ -160,7 +214,7 @@ void fragment() {
 		base *= 1.0 + d * (ring - 0.5) * 0.22 * clamp(1.0 - px * 80.0, 0.0, 1.0);
 	} else if (kind < 6.5) {
 		// Skin: the chosen tone, then the face.
-		base = base / to_linear(skin_base) * to_linear(skin_col);
+		base = recolor(base, skin_base, skin_col, 0.5);
 		base *= 1.0 + d * (broad - 0.5) * 0.08;
 		if (p.y > 1.52 && p.z > -0.02) {
 			vec2 f2 = vec2(ax, p.y);

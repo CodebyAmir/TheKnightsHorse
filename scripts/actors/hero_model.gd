@@ -107,6 +107,9 @@ const HAIR_BASE_DARK := 0x4f463c
 ## Hair and beard pieces (no mesh for "bald" and "none").
 const HAIRS := ["tousled", "cropped", "long", "braid", "bun", "crest", "curly", "bald"]
 const BEARDS := ["none", "short", "full", "moustache", "goatee"]
+## What goes round the creator's squire's neck, as pieces too (no mesh for "none"):
+## the dagged cowl, a plain-edged one, or the hood up (which hides the hair).
+const GEARS := ["cowl", "mantle", "hood", "none"]
 ## The face's shape keys: each moves part of the head (see morph_at). Weights -1 to 1.
 const MORPHS := ["head_w", "head_h", "head_d", "face_len", "jaw_w", "chin", "chin_w", "cheekbones", "cheeks",
 	"brow_ridge", "forehead", "eye_size", "eye_gap", "eye_height", "eye_tilt", "eye_depth",
@@ -667,6 +670,18 @@ static func build_custom(quality := 1.0) -> Array:
 		if b.v.size() > 0:
 			out.append([custom_path("beard_" + id), b.build_morphed(MORPHS, morph_at)])
 			print("  beard %s: %d triangles" % [id, b.tri_count()])
+	for id: String in GEARS:
+		if id == "none":
+			continue
+		var b := S.Builder.new()
+		var gl := CUSTOM.duplicate()
+		gl.headgear = "hood" if id == "hood" else "cowl"
+		gl["plain"] = id == "mantle"
+		# Finer than the brigands' (it is seen up close in the creator); the hood, round the
+		# head and further from the eye, a little less so.
+		_headgear(b, gl, quality * (1.5 if id == "hood" else 2.0))
+		out.append([custom_path("gear_" + id), b.build_morphed(MORPHS, morph_at)])
+		print("  gear %s: %d triangles" % [id, b.tri_count()])
 	return out
 
 
@@ -763,7 +778,10 @@ static func build(look: Dictionary, quality := 1.0, head_out: S.Builder = null) 
 				sc_ = S.mixc(sc_, S.hex(0x8e4438), S.ss(0.006, 0.002, absf(p.y - smile)) * S.ss(0.03, 0.018, absf(p.x)))
 			var hc := S.mixc(_c(look, "hair"), _c(look, "hair_dark"), S.ss(0.3, 0.72, S.noise3(p * Vector3(70, 22, 70))) * 0.75)
 			var hw := hair / maxf(skin + hair, 0.001)
-			c = S.mixc(S.mixc(c, sc_, S.ss(0.25, 0.6, skin + hair)), hc, S.ss(0.42, 0.62, hw))
+			# (Sharp for the creator's squire: a half-jacket, half-skin rim would keep the jacket's
+			# colour whatever the dye.)
+			var edge := S.ss(0.25, 0.3, skin + hair) if custom else S.ss(0.25, 0.6, skin + hair)
+			c = S.mixc(S.mixc(c, sc_, edge), hc, S.ss(0.42, 0.62, hw))
 			o.kind = S.K_HAIR if hw > 0.5 else S.K_SKIN
 			o.spec = 0.18 if hw > 0.5 else 0.12
 			o.ao = 1.0
@@ -818,8 +836,9 @@ static func build(look: Dictionary, quality := 1.0, head_out: S.Builder = null) 
 
 	# ---- the skirt of the jacket: flared, open at the sides, swinging with the legs
 	_skirt(out, look, quality)
-	# ---- hood, cowl and mantle, cap, scarf
-	_headgear(out, look, quality)
+	# ---- hood, cowl and mantle, cap, scarf (the creator's squire wears them as pieces)
+	if not custom:
+		_headgear(out, look, quality)
 	# ---- belt, pouches, satchel, the turnip
 	_kit(out, look, body_sc, quality)
 	print("    + clothes and kit %d" % out.tri_count())
@@ -916,14 +935,19 @@ static func _headgear(out: S.Builder, look: Dictionary, quality: float) -> void:
 		sc.tag(0).blend(0.035).soft(0.04)
 		sc.bone(bi("chest"))
 		sc.ell(Vector3(0, 1.43, -0.012), Vector3(0.232, 0.058, 0.158))
-		# Dagged edge: points all the way round.
-		sc.blend(0.02)
-		var n_sc := 16
-		for i in n_sc:
-			var a := (i + 0.5) / n_sc * TAU
-			var r := Vector2(sin(a) * 0.2, cos(a) * 0.134)
-			var r2 := Vector2(sin(a) * 0.236, cos(a) * 0.162)
-			sc.cone(Vector3(r.x, 1.43, r.y - 0.012), Vector3(r2.x, 1.375, r2.y - 0.012), 0.034, 0.012)
+		if look.get("plain", false):
+			# A plain edge, turned under: a soft roll all the way round.
+			sc.blend(0.03)
+			sc.ell(Vector3(0, 1.4, -0.012), Vector3(0.238, 0.03, 0.163))
+		else:
+			# Dagged edge: points all the way round.
+			sc.blend(0.02)
+			var n_sc := 16
+			for i in n_sc:
+				var a := (i + 0.5) / n_sc * TAU
+				var r := Vector2(sin(a) * 0.2, cos(a) * 0.134)
+				var r2 := Vector2(sin(a) * 0.236, cos(a) * 0.162)
+				sc.cone(Vector3(r.x, 1.43, r.y - 0.012), Vector3(r2.x, 1.375, r2.y - 0.012), 0.034, 0.012)
 		sc.blend(0.035)
 		sc.bone_chain([bi("chest"), bi("neck")], [0.0, 1.0], Vector3(0, 1.44, 0), Vector3(0, 1.56, 0))
 		for i in 10:

@@ -1,7 +1,7 @@
 # The character creator: who the squire is and what they look like. A small studio
 # (warm light, a turntable, a few motes of dust) with the squire on the left and the
 # choices on the right, in tabs: Start (presets, height), Head, Eyes & brows,
-# Nose & mouth, Hair, Skin & paint. The camera moves in for the face tabs.
+# Nose & mouth, Hair, Skin & paint, Outfit. The camera moves in for the face tabs.
 #
 # Use as:  const CreatorM = preload("res://scripts/survival/ui/creator.gd")
 #          var creator = CreatorM.Creator.new()
@@ -21,6 +21,7 @@ const TABS := [
 	{"id": "mouth", "label": "Nose & mouth", "frame": "face"},
 	{"id": "hair", "label": "Hair", "frame": "bust"},
 	{"id": "skin", "label": "Skin & paint", "frame": "face"},
+	{"id": "outfit", "label": "Outfit", "frame": "body"},
 ]
 
 ## Where the camera looks and from how far, per tab (metres; height is scaled with the squire).
@@ -94,6 +95,13 @@ const ROWS := {
 		{"t": "cycle", "k": "paint", "l": "Face paint", "list": "paints"},
 		{"t": "swatch", "k": "paint_col", "l": "Paint colour", "pal": "PAINTS"},
 		{"t": "cycle", "k": "scar", "l": "Scar", "list": "scars"},
+	],
+	"outfit": [
+		{"t": "cycle", "k": "gear", "l": "Round the neck", "list": "gears"},
+		{"t": "swatch", "k": "coat_col", "l": "Jacket", "pal": "CLOTH"},
+		{"t": "swatch", "k": "hood_col", "l": "Cowl and hood", "pal": "CLOTH"},
+		{"t": "swatch", "k": "pants_col", "l": "Trousers", "pal": "CLOTH"},
+		{"t": "swatch", "k": "leather_col", "l": "Leather", "pal": "LEATHERS"},
 	],
 }
 
@@ -320,14 +328,14 @@ class Creator extends CanvasLayer:
 		env.background_color = Color("110b07")
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		env.ambient_light_color = Color("968a80")
-		env.ambient_light_energy = 0.45
+		env.ambient_light_energy = 0.38
 		env.tonemap_mode = Environment.TONE_MAPPER_ACES
 		env.tonemap_exposure = 0.9
 		env.tonemap_white = 6.0
 		env.glow_enabled = true
 		env.glow_intensity = 0.2
 		env.glow_bloom = 0.0
-		env.glow_hdr_threshold = 1.3
+		env.glow_hdr_threshold = 1.6
 		var we := WorldEnvironment.new()
 		we.environment = env
 		_sv.add_child(we)
@@ -335,7 +343,7 @@ class Creator extends CanvasLayer:
 		# Key light: warm, high on the left. Rim: cool, from behind on the right. Fill: a lamp.
 		var key := DirectionalLight3D.new()
 		key.light_color = Color("fff0dc")
-		key.light_energy = 1.0
+		key.light_energy = 0.85
 		key.shadow_enabled = true
 		key.shadow_blur = 1.5
 		key.light_angular_distance = 2.0  # a big soft lamp: no hard nose shadow on the cheek
@@ -345,18 +353,18 @@ class Creator extends CanvasLayer:
 		_sv.add_child(key)
 		var rim := DirectionalLight3D.new()
 		rim.light_color = Color("a9c6ff")
-		rim.light_energy = 1.15
+		rim.light_energy = 0.7
 		rim.transform = _aim(Vector3(2.7, 2.3, -3.2), Vector3(0.0, 1.3, 0.0))
 		_sv.add_child(rim)
 		var fill := OmniLight3D.new()
 		fill.light_color = Color("ffe0c0")
-		fill.light_energy = 0.42
+		fill.light_energy = 0.3
 		fill.omni_range = 7.0
 		fill.position = Vector3(2.1, 1.5, 2.4)
 		_sv.add_child(fill)
 		var catch := OmniLight3D.new()  # puts a spark in the eyes
 		catch.light_color = Color("fff2dc")
-		catch.light_energy = 0.3
+		catch.light_energy = 0.2
 		catch.omni_range = 3.0
 		catch.position = Vector3(-0.5, 1.95, 1.3)
 		_sv.add_child(catch)
@@ -723,6 +731,12 @@ void fragment() {
 				b.pressed.connect(_pick_preset.bind(i))
 				grid.add_child(b)
 			_rows.add_child(_gap(12))
+		elif _tab == "hair" and str(look.get("gear", "")) == "hood":
+			_rows.add_child(_para("The hood is up, so the hair is hiding. Sensible, in this weather. (Outfit tab.)", 16.5))
+			_rows.add_child(_gap(6))
+		elif _tab == "outfit":
+			_rows.add_child(_para("Dyed by Sir Osric’s cousin, who charges in turnips. The cut stays the same; the colours are yours.", 16.5))
+			_rows.add_child(_gap(6))
 		var spec: Array = SelfM.ROWS.get(_tab, [])
 		for r: Dictionary in spec:
 			match str(r.t):
@@ -741,6 +755,8 @@ void fragment() {
 			"LIPS": return LooksM.LIPS
 			"PAINTS": return LooksM.PAINTS
 			"SHADOWS": return LooksM.SHADOWS
+			"CLOTH": return LooksM.CLOTH
+			"LEATHERS": return LooksM.LEATHERS
 		return []
 
 	# ------------------------------------------------------------------ rows
@@ -834,6 +850,10 @@ void fragment() {
 			"scars":
 				ids = range(LooksM.SCAR_NAMES.size())
 				names = LooksM.SCAR_NAMES.duplicate()
+			"gears":
+				for id in HM.GEARS:
+					ids.append(id)
+					names.append(LooksM.GEAR_NAMES.get(id, str(id).capitalize()))
 		var cy := SelfM.Cycle.new()
 		var row := K.Row.new(label, cy)
 		var show := func() -> void:

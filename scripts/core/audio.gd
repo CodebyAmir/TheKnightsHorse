@@ -213,6 +213,11 @@ func deflect(pitch := 1.0, gain := 1.0) -> void:
 	_play("deflect_%d" % (randi() % 3), gain, pitch * _vary(0.03))
 
 
+## Something has seen the squire (its "!" goes up).
+func spotted() -> void:
+	_play("spotted", 0.75, _vary(0.02))
+
+
 ## The red warning: something is coming that no guard will stop.
 func perilous() -> void:
 	_play("perilous", 0.9, 1.0)

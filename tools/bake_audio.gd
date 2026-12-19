@@ -670,7 +670,8 @@ func _stream_loop(name: String, seconds: float, peak: float, layers: Array, bubb
 	_save(name, peak, false)
 
 
-## The posture fight: deflect, the perilous warning, deathblow, a broken posture. Baked last,
+## The posture fight: deflect, the perilous warning, deathblow, a broken posture, being
+## spotted. Baked last (add new ones at the very end),
 ## with their own seed, so nothing above changes when these do.
 func _bake_combat() -> void:
 	rng.seed = 7041
@@ -707,6 +708,15 @@ func _bake_combat() -> void:
 	tone({"type": "sawtooth", "f0": 180.0, "f1": 95.0, "dur": 0.4, "gain": 0.1, "filter": 900.0, "delay": 0.03})
 	tone({"f0": 110.0, "f1": 50.0, "dur": 0.3, "gain": 0.35})
 	_save("posture_break", 0.8)
+	# Spotted: something has seen the squire. A soft knock, two quick rising plucks and a
+	# thin shimmer over them; short and low-key, it should prick the ears, not make them jump.
+	_begin()
+	tone({"f0": 130.0, "f1": 78.0, "dur": 0.16, "gain": 0.4})
+	noise(0.05, {"type": "bandpass", "freq": 1800.0, "q": 1.2, "gain": 0.1})
+	pluck(659.3, 0.32, 0.0, 0.7)
+	pluck(987.8, 0.38, 0.075, 0.9)
+	tone({"type": "triangle", "f0": 1975.5, "dur": 0.3, "gain": 0.025, "delay": 0.075, "vibrato": 8.0, "vib_rate": 10.0})
+	_save("spotted", 0.5)
 
 
 func _bake_water() -> void:

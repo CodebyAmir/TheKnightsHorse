@@ -274,6 +274,20 @@ class Bars extends Control:
 					var pts := PackedVector2Array([mp + Vector2(0, -s), mp + Vector2(s, 0), mp + Vector2(0, s), mp + Vector2(-s, 0)])
 					draw_colored_polygon(pts, Color(KitB.GOLD_BRIGHT, 0.85))
 					draw_polyline(pts + PackedVector2Array([pts[0]]), Color(KitB.NIGHT, 0.8), 1.5 * ui)
+		# Awareness: over anything that has not seen the squire yet, a "?" with a ring that fills
+		# as it catches on; the moment it has, a red "!" that swells and fades.
+		for c in creatures:
+			if not c.alive() or c.root == null or not c.root.visible:
+				continue
+			var calm: bool = c.state in ["idle", "wander", "camp", "return"]
+			if not ((calm and c.aware > 0.04) or c.alarm_t > 0.0):
+				continue
+			if Vector2(c.x - hp.x, c.z - hp.z).length() > 40.0:
+				continue
+			var above := Vector3(c.x, c.y + c.height + 0.75, c.z)
+			if cam.is_position_behind(above):
+				continue
+			_awareness(cam.unproject_position(above), ui, c.aware, c.alarm_t)
 		# The perilous warning, over the head, through the wind-up of a move no guard stops.
 		for c in creatures:
 			if not c.alive() or c.perilous_t <= 0.0 or c.root == null or not c.root.visible:
@@ -335,6 +349,34 @@ class Bars extends Control:
 		var w := 300.0 * ui
 		var h := 8.0 * ui
 		_posture_bar(Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.7, w, h), f, ui)
+
+	## Catching on: a dark disc with a "?" and an amber ring filling round it (warmer and
+	## throbbing as it nears full). alarm > 0: it has seen them; a red disc with a "!" that
+	## swells in and fades out over ALARM seconds.
+	const ALARM := 1.4
+	func _awareness(p: Vector2, ui: float, f: float, alarm: float) -> void:
+		var r := 10.0 * ui
+		if alarm > 0.0:
+			var u := clampf(alarm / ALARM, 0.0, 1.0)
+			var a := M2.sstep(0.0, 0.3, u)
+			r *= 1.0 + 0.5 * M2.sstep(0.8, 1.0, u)
+			draw_circle(p, r + 2.5 * ui, Color(KitB.NIGHT, 0.75 * a))
+			draw_circle(p, r, Color(DEATHBLOW_C, 0.95 * a))
+			draw_circle(p + Vector2(0, -r * 0.3), r * 0.55, Color(1, 1, 1, 0.12 * a))
+			_glyph(p, "!", 17.0 * ui * r / (10.0 * ui), Color(1.0, 0.95, 0.85, a))
+			return
+		var warm := Color(1.0, 0.84, 0.42).lerp(Color(1.0, 0.5, 0.15), M2.sstep(0.5, 1.0, f))
+		if f > 0.7:
+			warm = warm.lightened(0.3 * (0.5 + 0.5 * sin(_t * 12.0)))
+		draw_circle(p, r + 2.0 * ui, Color(KitB.NIGHT, 0.6))
+		draw_circle(p, r, Color(0.12, 0.08, 0.05, 0.72))
+		draw_arc(p, r - 1.2 * ui, -PI * 0.5, -PI * 0.5 + TAU * f, 32, warm, 3.0 * ui, true)
+		_glyph(p, "?", 14.0 * ui, Color(warm, 0.55 + 0.45 * f))
+
+	## One character, centred on p.
+	func _glyph(p: Vector2, text: String, fs: float, col: Color) -> void:
+		var tw := KitB.measure(text, _font, fs)
+		KitB.draw_text(self, Vector2(p.x - tw * 0.5, p.y + fs * 0.36), text, _font, fs, col, 2)
 
 	## The red sigil: an eight-pointed star with a mark in the middle, swelling in as it appears.
 	func _perilous(p: Vector2, ui: float, left: float) -> void:

@@ -160,6 +160,7 @@ class Combat:
 	var _roll_len := 0.66
 	var _hitstop := 0.0
 	var _stop_scale := 0.06
+	var _spotted_t := 9.0
 	var _died_sent := false
 	var _mount_down_sent := false
 	var _flick_t := 0.0
@@ -200,6 +201,7 @@ class Combat:
 		_hitstop = maxf(0.0, _hitstop - dt)
 		if _hitstop <= 0.0:
 			_stop_scale = 0.06
+		_spotted_t += dt
 		var sdt := dt * time_scale()
 		_danger_t -= dt
 		if _danger_t <= 0.0:
@@ -380,6 +382,21 @@ class Combat:
 			if o.state in ["idle", "wander", "camp", "wary", "return"]:
 				o.state = "notice"
 				o.state_t = 0.0
+				if o.aware < 1.0:
+					o.alarm_t = 1.4
+				o.aware = 1.0
+
+	## Something has just caught sight of the squire: the sting (not once per wolf in a pack).
+	func spotted(c) -> void:
+		if _spotted_t < 0.8 or Vector2(c.x - hero_pos().x, c.z - hero_pos().z).length() > 45.0:
+			return
+		_spotted_t = 0.0
+		Audio.spotted()
+
+	## Walking or standing still (a horse at a walk): hard to hear, slow to spot.
+	func hero_quiet() -> bool:
+		var sp: float = absf(hero.mount.speed) if hero.mounted else absf(hero.speed)
+		return sp < (2.2 if hero.mounted else 2.0)
 
 	func pack_fighting(c) -> bool:
 		if c.pack == null:
@@ -1018,9 +1035,11 @@ class Combat:
 			if c.broken:
 				ok = absf(M.angle_diff(face, to)) < 1.3 or c == lock
 			elif c.state in ["idle", "wander", "camp", "graze"] and not c.aggro:
-				# Unawares: from behind (or anywhere, if it is sat dozing at its camp).
+				# Unawares: from behind (or anywhere, if it is sat dozing at its camp and has
+				# not half caught on yet).
 				var behind := absf(M.angle_diff(c.yaw, to)) < 1.2
-				ok = (behind or c.state == "camp") and absf(M.angle_diff(face, to)) < 1.0 and d < DEATHBLOW_RANGE - 0.6
+				var dozing: bool = c.state == "camp" and c.aware < 0.5
+				ok = (behind or dozing) and absf(M.angle_diff(face, to)) < 1.0 and d < DEATHBLOW_RANGE - 0.6
 			if ok and d < bd:
 				bd = d
 				best = c

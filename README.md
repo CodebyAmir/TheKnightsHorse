@@ -74,6 +74,11 @@ hurt someone is, the slower it drains. When it is full it breaks.
 - **Guard**: holding it stops the blow but fills your own posture. Full, your guard breaks.
 - **Deathblow**: a broken enemy shows a red mark; attack to finish it. Something that has not
   noticed you can be finished the same way from behind. The bear takes two.
+- **Being seen**: nothing notices you all at once. A "?" fills over its head as it catches on,
+  faster the closer you are, and faster if you run, sprint or ride; slower if you walk, at
+  night, or if it is dozing at a camp. Half full, it stops and stares your way. Full, a red
+  "!" and a sting, and its pack hears about it. A sprint or a gallop can be heard a long way
+  off. Walking up behind something is how you get a deathblow on it.
 - **Perilous moves** (a red warning over the head) cannot be guarded: dodge into a thrust or a
   boar's charge to stamp it down, jump a sweep, and get out of the way of a grab.
 - Brigands guard too, and a brigand who has taken three blows on its guard deflects the third
@@ -191,6 +196,8 @@ or settings:
 - `strings`: two brigands, a wolf and a bear attack while Wren deflects every blow perfectly;
   prints the longest string each managed and how many blows were turned. Runs with
   `--headless` too.
+- `stealth`: how long a wolf takes to spot Wren from 14 m, and whether a brigand with its
+  back turned can be finished (with `--shots=`, a picture of the "?" and the "!").
 - `title`: a picture of the title screen.
 - `creator`: pictures of the character creator on a few faces and tabs, then the squire at home.
 

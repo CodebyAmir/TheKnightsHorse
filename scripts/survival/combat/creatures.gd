@@ -998,6 +998,10 @@ class Creature:
 	var has_token := false
 	var aggro := false
 	var alert := 0.0
+	## How far it has caught on to the squire (0..1); full, it has seen them. And seconds
+	## left of the red "!" over its head from the moment it did.
+	var aware := 0.0
+	var alarm_t := 0.0
 	var think_t := 0.0
 	var circle_dir := 1.0
 	var blocking := false

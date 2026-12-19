@@ -11,6 +11,9 @@
 #     gives the same warning, so it can be learned. Big ones (the bear's slam) also flash.
 #   * After an attack comes a recovery: the opening to hit back.
 #   * Wolves give up and run when badly hurt, and come back if the pack is still fighting.
+#   * Nothing notices the squire all at once: c.aware fills (see _aware_rate) while it can
+#     see or hear them, and drains when it cannot. Past 0.3 it stops and stares; at 1 it has
+#     seen them ("!", the pack is told). Until then it can be crept up on from behind.
 #
 # An Attack (STATS kind.attacks[]):
 #   id, tele (wind-up seconds), strike (active seconds), recover, dmg, reach (metres past
@@ -62,6 +65,7 @@ static func update(c, cb, dt: float) -> void:
 		if c.act == "block":
 			c.act = ""
 	c.perilous_t = maxf(0.0, c.perilous_t - dt)
+	c.alarm_t = maxf(0.0, c.alarm_t - dt)
 	# Posture drains once it has been left alone for a moment; a hurt creature steadies slower.
 	c.posture_t += dt
 	if not c.broken and c.posture_t > (0.8 if c.blocking else 1.4):
@@ -90,16 +94,24 @@ static func update(c, cb, dt: float) -> void:
 	var want_speed := 0.0
 	var want_yaw: float = c.yaw
 	var face = null
+	# Caught on halfway: it stops what it is doing and stares the squire's way.
+	var staring: bool = c.aware > 0.3 and c.state in ["idle", "wander", "camp"] and cb.hero_alive()
+	if staring:
+		face = cb.hero_pos()
 	if not busy:
 		match c.state:
 			"idle":
-				_idle(c, cb)
+				if staring:
+					c.act = ""
+				else:
+					_idle(c, cb)
 			"wander":
-				var r := _go_to(c, c.goal, c.stats.walk, 1.0)
-				want_speed = r.x
-				want_yaw = r.y
-				if r.z < 1.2 or c.state_t > 25.0:
-					_go(c, "idle")
+				if not staring:
+					var r := _go_to(c, c.goal, c.stats.walk, 1.0)
+					want_speed = r.x
+					want_yaw = r.y
+					if r.z < 1.2 or c.state_t > 25.0:
+						_go(c, "idle")
 			"camp":
 				c.act = "sit" if c.kind == "brigand" else ""
 			"notice":
@@ -180,6 +192,7 @@ static func update(c, cb, dt: float) -> void:
 				c.vitals.health = minf(float(c.vitals.health_max), c.vitals.health + float(c.vitals.health_max) * 0.08 * dt)
 				if r.z < 2.0:
 					c.aggro = false
+					c.aware = 0.0
 					_go(c, "camp" if c.camp != null else "idle")
 			"raid":
 				var r := _raid(c, cb, dt)
@@ -194,7 +207,7 @@ static func update(c, cb, dt: float) -> void:
 				var r := _go_to(c, Vector3(c.x + away.x * 30.0, 0, c.z + away.y * 30.0), c.stats.trot, 1.0)
 				want_speed = r.x
 				want_yaw = r.y
-	if face != null and c.state != "attack":
+	if face != null and c.state != "attack" and c.state != "camp":
 		var fv: Vector3 = face
 		var dist := Vector2(fv.x - c.x, fv.z - c.z).length()
 		# Standing or circling slowly: turn to face the target.
@@ -225,21 +238,67 @@ static func _perceive(c, cb) -> void:
 			sight *= 0.8
 		var ang := absf(M.angle_diff(c.yaw, atan2(dx, dz))) * 2.0
 		var seen: bool = d < sight and ang < deg_to_rad(c.stats.fov)
-		var heard: bool = d < 3.5 or (cb.hero_loud() > 0.5 and d < 14.0) or (cb.hero_loud() > 1.5 and d < 26.0)
-		if c.state == "return" and not (d < 8.0):
-			return
-		if seen or heard:
-			c.target = "hero"
-			if c.state == "raid":
+		if c.state == "raid":
+			# Raiders are not creeping about: anything they see or hear, they go for.
+			if seen or d < 3.5 or (cb.hero_loud() > 0.5 and d < 14.0) or (cb.hero_loud() > 1.5 and d < 26.0):
+				c.target = "hero"
 				_go(c, "chase")
-			else:
-				_go(c, "notice")
-				cb.pack_alert(c)
-				if c.kind == "brigand" and c.bark_t <= 0.0 and randf() < 0.5:
-					c.bark_t = 12.0
-					cb.bark(c, BARK_SEE[randi() % BARK_SEE.size()])
+			return
+		if c.state == "return" and not (d < 8.0):
+			# Giving up on the way home: the "?" over its head drains away.
+			c.aware = maxf(0.0, c.aware - 0.3 * (THINK + 0.025))
+			return
+		# It catches on over a moment rather than all at once: a "?" fills over its head.
+		c.aware = clampf(c.aware + _aware_rate(c, cb, d, sight, seen) * (THINK + 0.025), 0.0, 1.0)
+		if c.aware >= 1.0:
+			_spotted(c, cb)
 	# Wolves keep clear of a torch at night unless already hurt.
 	c.torch_fear = 1.0 if (c.kind == "wolf" and cb.hero_torch() and cb.night() and c.vitals.health > float(c.vitals.health_max) * 0.5) else 0.0
+
+
+## How fast it is catching on to the squire, per second (below 0: forgetting).
+## Seen: quick close up, slow far off; slower still if they walk, quicker if they run or
+## ride. Heard: a sprint or a gallop carries, and a careless step right behind it.
+static func _aware_rate(c, cb, d: float, sight: float, seen: bool) -> float:
+	var loud: float = cb.hero_loud()
+	var quiet: bool = cb.hero_quiet()
+	var rate := 0.0
+	if seen:
+		var near := 1.0 - clampf(d / maxf(sight, 1.0), 0.0, 1.0)
+		rate = 6.0 if d < 3.0 else lerpf(0.3, 2.4, near * near)
+		rate *= 0.55 if quiet else 1.0 + 0.4 * loud
+		if cb.hero.mounted:
+			rate *= 1.4  # a horse is hard to miss
+	var heard := 0.0
+	if (loud > 1.5 and d < 26.0) or (loud > 0.5 and d < 14.0):
+		heard = 1.2
+	elif not quiet and d < 3.5:
+		heard = 1.5
+	elif d < 1.5:
+		heard = 0.45
+	rate = maxf(rate, heard)
+	if rate <= 0.0:
+		return -0.3
+	if c.kind == "deer":
+		rate *= 1.5  # all ears
+	if c.state == "camp":
+		rate *= 0.7  # dozing by the fire
+	elif c.state == "return":
+		rate *= 2.0  # still on edge
+	return rate
+
+
+## Seen. The "!" goes up, the pack hears of it, and a brigand may say something.
+static func _spotted(c, cb) -> void:
+	c.aware = 1.0
+	c.alarm_t = 1.4
+	c.target = "hero"
+	_go(c, "notice")
+	cb.pack_alert(c)
+	cb.spotted(c)
+	if c.kind == "brigand" and c.bark_t <= 0.0 and randf() < 0.5:
+		c.bark_t = 12.0
+		cb.bark(c, BARK_SEE[randi() % BARK_SEE.size()])
 
 
 static func _after_notice(c, cb) -> void:
@@ -260,6 +319,9 @@ static func _after_notice(c, cb) -> void:
 
 ## Hurt: wake up and fight back (or run, if it is a deer).
 static func provoked(c, cb) -> void:
+	if c.aware < 1.0:
+		c.alarm_t = 1.0
+	c.aware = 1.0
 	c.aggro = true
 	c.target = "hero" if c.target == null or c.target is Dictionary and not c.raid else c.target
 	if c.raid and c.target is Dictionary:

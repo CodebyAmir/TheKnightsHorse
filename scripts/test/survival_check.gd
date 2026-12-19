@@ -6,6 +6,7 @@
 #   spot    pictures all round one place: --at=x,z (and --hour=h)
 #   creator the character creator: a few presets and tabs, then Begin and the squire at home
 #   strings enemy attack strings against a perfect guard (prints, no pictures needed)
+#   stealth how fast a wolf catches on, and a brigand finished from behind (prints)
 extends Node
 
 var game
@@ -33,6 +34,8 @@ func _ready() -> void:
 			_fight()
 		"strings":
 			_strings()
+		"stealth":
+			_stealth()
 		"creator":
 			_creator()
 		"title":
@@ -228,6 +231,47 @@ func _strings() -> void:
 	for c in best:
 		print("check strings: %-7s %-5s  longest string %d  deflected %d (most in one string %d)  posture %.0f/%.0f  broken %s" % [c.kind,
 			c.weapon(), best[c][0], best[c][2], best[c][3], float(c.posture), float(c.posture_max), str(c.broken)])
+	get_tree().quit()
+
+
+## Awareness: a wolf 14 m off looking straight at Wren, who stands still (how long until it
+## stares, and until the "!"); then a brigand 2 m away with its back turned (still unaware,
+## and a deathblow on offer?). With --shots=, a picture of each moment.
+func _stealth() -> void:
+	await _wait(1.0)
+	game.menus.chosen_name = "Wren"
+	game._new_game()
+	await _wait(1.0)
+	var cb = game.combat
+	cb.spawning = false
+	for c in cb.creatures.duplicate():
+		cb.remove(c)
+	game._place_hero(150.0, 40.0, 0.0)
+	game.world.set_time(10.0)
+	await _wait(1.0)
+	var hp: Vector3 = cb.hero_pos()
+	var wolf = cb.spawn("wolf", hp.x, hp.z + 14.0, PI)
+	var t := 0.0
+	var stare := -1.0
+	var shot := false
+	while t < 8.0 and wolf.alarm_t <= 0.0:
+		if stare < 0.0 and wolf.aware > 0.3:
+			stare = t
+		if not shot and wolf.aware > 0.6:
+			shot = true
+			await _shot("stealth_filling")
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	await _shot("stealth_spotted")
+	print("check stealth: wolf 14 m ahead, Wren standing still: stares after %.1f s, spotted after %.1f s (state %s)" % [stare, t, wolf.state])
+	cb.remove(wolf)
+	game._place_hero(150.0, 40.0, 0.0)
+	await _wait(0.5)
+	hp = cb.hero_pos()
+	var b = cb.spawn("brigand", hp.x, hp.z + 2.0, 0.0, "sword")
+	game.hero.yaw = 0.0
+	await _wait(1.5)
+	print("check stealth: brigand 2 m off, back turned, after 1.5 s: aware %.2f, state %s, deathblow on offer %s" % [b.aware, b.state, str(cb.deathblow_c == b)])
 	get_tree().quit()
 
 

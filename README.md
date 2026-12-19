@@ -79,6 +79,11 @@ hurt someone is, the slower it drains. When it is full it breaks.
   night, or if it is dozing at a camp. Half full, it stops and stares your way. Full, a red
   "!" and a sting, and its pack hears about it. A sprint or a gallop can be heard a long way
   off. Walking up behind something is how you get a deathblow on it.
+- **Down, but not out**: felled in a fight, you can get back up once a day (attack, within a
+  few seconds of falling) with half your health and a moment in which nothing touches you.
+  Whatever felled you thinks you are done for and wanders off without healing, and you can
+  deathblow it from behind as it goes. The chance comes back each morning and after you wake
+  at home. Starving, thirst and the like get no second chance.
 - **Perilous moves** (a red warning over the head) cannot be guarded: dodge into a thrust or a
   boar's charge to stamp it down, jump a sweep, and get out of the way of a grab.
 - Brigands guard too, and a brigand who has taken three blows on its guard deflects the third
@@ -198,6 +203,9 @@ or settings:
   `--headless` too.
 - `stealth`: how long a wolf takes to spot Wren from 14 m, and whether a brigand with its
   back turned can be finished (with `--shots=`, a picture of the "?" and the "!").
+- `ride`: Wren gets on Pudding and rides straight; prints how far her head turns (should be 0).
+- `down`: a brigand fells Wren, Wren gets back up on the second wind, then is felled again
+  for good.
 - `title`: a picture of the title screen.
 - `creator`: pictures of the character creator on a few faces and tabs, then the squire at home.
 

@@ -214,6 +214,11 @@ class Bars extends Control:
 	var hero = null
 	## The creature a press of attack would finish (gets the red deathblow mark), or null.
 	var deathblow = null
+	## Felled with a second wind to spend: how far through the offer to get up (0..1), else -1;
+	## and the key that does it.
+	var downed := -1.0
+	var rise_key := ""
+	var _card: StyleBoxFlat
 	var _font: Font
 	var _t := 0.0
 
@@ -227,6 +232,8 @@ class Bars extends Control:
 		var hp := Vector3.ZERO if hero == null else Vector3(hero.x, hero.y, hero.z)
 		var ui := clampf(get_viewport_rect().size.y / 900.0, 0.7, 2.0)
 		_hero_posture(ui)
+		if downed >= 0.0:
+			_downed_offer(downed, ui)
 		for c in creatures:
 			if not c.alive() or c.root == null or not c.root.visible:
 				continue
@@ -349,6 +356,40 @@ class Bars extends Control:
 		var w := 300.0 * ui
 		var h := 8.0 * ui
 		_posture_bar(Rect2(sz.x * 0.5 - w * 0.5, sz.y * 0.7, w, h), f, ui)
+
+	## Felled, with the second wind left: the offer to get back up, and a red ring running
+	## down the time it stays open (u: 0 just offered .. 1 gone).
+	func _downed_offer(u: float, ui: float) -> void:
+		var sz := get_viewport_rect().size
+		var c := Vector2(sz.x * 0.5, sz.y * 0.4)
+		var a := M2.sstep(0.0, 0.06, u)
+		var title := "Down, but not out"
+		var fs := 42.0 * ui
+		var tw := KitB.measure(title, _font, fs)
+		var line := "Press %s to get back up" % rise_key
+		var fs2 := 22.0 * ui
+		var tw2 := KitB.measure(line, _font, fs2)
+		var note := "Once a day. They think you are done for."
+		var fs3 := 16.0 * ui
+		var tw3 := KitB.measure(note, _font, fs3)
+		var rc := c + Vector2(0, 100.0 * ui)
+		var rr := 15.0 * ui
+		# A dark card behind it all, so it reads over a bright meadow as well as at night.
+		if _card == null:
+			_card = StyleBoxFlat.new()
+		var pw := maxf(tw, maxf(tw2, tw3)) + 70.0 * ui
+		_card.bg_color = Color(KitB.NIGHT, 0.82 * a)
+		_card.set_corner_radius_all(int(16.0 * ui))
+		_card.shadow_color = Color(0, 0, 0, 0.3 * a)
+		_card.shadow_size = int(14.0 * ui)
+		_card.border_color = Color(DEATHBLOW_C, 0.55 * a)
+		_card.set_border_width_all(maxi(1, int(1.5 * ui)))
+		draw_style_box(_card, Rect2(c.x - pw * 0.5, c.y - fs - 14.0 * ui, pw, rc.y + rr + 18.0 * ui - (c.y - fs - 14.0 * ui)))
+		KitB.draw_text(self, Vector2(c.x - tw * 0.5, c.y), title, _font, fs, Color(KitB.CREAM, a), 4)
+		KitB.draw_text(self, Vector2(c.x - tw2 * 0.5, c.y + 38.0 * ui), line, _font, fs2, Color(KitB.GOLD_BRIGHT, a), 3)
+		KitB.draw_text(self, Vector2(c.x - tw3 * 0.5, c.y + 64.0 * ui), note, _font, fs3, Color(KitB.CREAM, 0.75 * a), 3)
+		draw_arc(rc, rr, 0.0, TAU, 40, Color(KitB.NIGHT, 0.65 * a), 6.0 * ui, true)
+		draw_arc(rc, rr, -PI * 0.5, -PI * 0.5 + TAU * (1.0 - u), 40, Color(DEATHBLOW_C, a), 3.4 * ui, true)
 
 	## Catching on: a dark disc with a "?" and an amber ring filling round it (warmer and
 	## throbbing as it nears full). alarm > 0: it has seen them; a red disc with a "!" that

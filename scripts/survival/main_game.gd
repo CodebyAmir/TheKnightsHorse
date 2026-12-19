@@ -536,7 +536,7 @@ class MainGame extends Node3D:
 		base_glow(dt)
 
 		if mode == "play":
-			_target = _find_target() if playing and _building == "" else null
+			_target = _find_target() if playing and _building == "" and not combat.downed() else null
 			_update_hold(dt, playing)
 			_check_death()
 			_autosave_t += dt
@@ -555,6 +555,8 @@ class MainGame extends Node3D:
 	func _play_input(_dt: float) -> void:
 		if _building != "":
 			return  # build mode reads its own keys (_build_frame)
+		if combat.downed():
+			return  # lying felled: the only choice is getting up (COMBAT reads that)
 		for i in G.InvM.HOTBAR:
 			if Controls.pressed("hot_%d" % (i + 1)):
 				select_slot(i)
@@ -1520,11 +1522,17 @@ class MainGame extends Node3D:
 			if d == _last_day + 1:
 				_day_turn = round(hrs)
 			_last_day = d
+			# A new day, a new second wind.
+			if "second_wind" in combat:
+				combat.second_wind = true
 			stats.days = maxi(int(stats.days), d)
 		_last_hours = hrs
 
 	func _check_death() -> void:
 		var v: Dictionary = hero.vitals
+		# Felled in a fight with the second wind left: COMBAT is offering the chance to get up.
+		if combat.downed():
+			return
 		if float(v.get("health", 1.0)) <= 0.0 and mode == "play":
 			if hero.has_method("die"):
 				hero.die()
@@ -1536,6 +1544,9 @@ class MainGame extends Node3D:
 		mode = "dead"
 		_death_t = 0.0
 		stats.deaths = int(stats.deaths) + 1
+		# Down they go (a death in a fight used to leave them standing there).
+		if hero.has_method("die"):
+			hero.die()
 		if needs.hunger <= 0.0:
 			_death_cause = "You starved. Sir Osric had been meaning to mention the bread."
 		elif needs.thirst <= 0.0:
@@ -1582,6 +1593,8 @@ class MainGame extends Node3D:
 		needs.hunger = maxf(needs.hunger, 45.0)
 		needs.thirst = maxf(needs.thirst, 45.0)
 		_horse_to_home()
+		if "second_wind" in combat:
+			combat.second_wind = true
 		if quiet:
 			return
 		mode = "play"

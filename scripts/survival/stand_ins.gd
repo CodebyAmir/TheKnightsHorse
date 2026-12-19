@@ -600,6 +600,7 @@ class Combat:
 	var ev: Dictionary
 	var creatures: Array = []
 	var paused := false
+	var second_wind := false
 	var _raid := 0.0
 	var _swing := ""
 
@@ -609,6 +610,13 @@ class Combat:
 		cam = cam_
 		ev = ev_
 		root.name = "StandInCombat"
+
+	## No hit-stop and no getting back up in the stand-in.
+	func time_scale() -> float:
+		return 1.0
+
+	func downed() -> bool:
+		return false
 
 	func update(dt: float) -> void:
 		if paused:

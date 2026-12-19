@@ -244,8 +244,13 @@ class Mount:
 			vitals.health = minf(vitals.health_max, vitals.health + 0.25 * dt)
 
 		var want := {"yaw": yaw, "throttle": 0.0, "top": SPEED.trot, "chase": 0, "side": 0.0, "brake": false}
+		# Where the head looks. Grazing and coming to a whistle choose their own; ridden, she
+		# looks where she is going. (She used to keep staring at the spot where the rider
+		# stood to get on, turning her head further and further round as they rode past it.)
+		drive.look_at = null
 		match state:
 			"ridden":
+				drive.look_at = Vector3(x + sin(yaw) * 12.0, y + 2.0, z + cos(yaw) * 12.0)
 				if not frozen:
 					_reins(dt, cam_yaw, want)
 			"called":

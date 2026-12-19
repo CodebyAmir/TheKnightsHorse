@@ -189,7 +189,10 @@ static func update(c, cb, dt: float) -> void:
 				var r := _go_to(c, c.anchor, c.stats.trot, 1.0)
 				want_speed = r.x
 				want_yaw = r.y
-				c.vitals.health = minf(float(c.vitals.health_max), c.vitals.health + float(c.vitals.health_max) * 0.08 * dt)
+				# Licks its wounds on the way home (not while the squire it felled lies there: it
+				# keeps what it took, should they get back up).
+				if not cb.downed():
+					c.vitals.health = minf(float(c.vitals.health_max), c.vitals.health + float(c.vitals.health_max) * 0.08 * dt)
 				if r.z < 2.0:
 					c.aggro = false
 					c.aware = 0.0

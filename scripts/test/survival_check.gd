@@ -7,6 +7,8 @@
 #   creator the character creator: a few presets and tabs, then Begin and the squire at home
 #   strings enemy attack strings against a perfect guard (prints, no pictures needed)
 #   stealth how fast a wolf catches on, and a brigand finished from behind (prints)
+#   ride    get on Pudding and ride straight: how far her head turns from straight ahead
+#   down    felled by a brigand, back up on the second wind, then felled again for good
 extends Node
 
 var game
@@ -36,6 +38,10 @@ func _ready() -> void:
 			_strings()
 		"stealth":
 			_stealth()
+		"ride":
+			_ride()
+		"down":
+			_down()
 		"creator":
 			_creator()
 		"title":
@@ -272,6 +278,94 @@ func _stealth() -> void:
 	game.hero.yaw = 0.0
 	await _wait(1.5)
 	print("check stealth: brigand 2 m off, back turned, after 1.5 s: aware %.2f, state %s, deathblow on offer %s" % [b.aware, b.state, str(cb.deathblow_c == b)])
+	get_tree().quit()
+
+
+## Pudding's head while ridden: Wren stands beside her a moment (she looks at Wren), gets
+## on, and rides straight ahead. The head should face the way she goes, not keep turning
+## back to where Wren stood.
+func _ride() -> void:
+	await _wait(1.0)
+	game.menus.chosen_name = "Wren"
+	game._new_game()
+	await _wait(1.0)
+	var hero = game.hero
+	var m = hero.mount
+	game._place_hero(150.0, 40.0, 0.0)
+	game._place_horse(151.3, 40.0, 0.0)
+	game.world.set_time(10.0)
+	await _wait(2.5)
+	print("check ride: standing beside her, head turned %.2f rad" % m.horse.look_yaw)
+	# She may have wandered a step or two while grazing: back beside Wren (her head keeps
+	# whatever it was looking at, which is the point of the check).
+	m.x = hero.x + 1.3
+	m.z = hero.z
+	if not hero.try_mount():
+		print("check ride: could not get on")
+		get_tree().quit()
+		return
+	await _wait(2.5)
+	m.autorun = true
+	var most := 0.0
+	var t := 0.0
+	while t < 5.0:
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		if t > 1.0:
+			most = maxf(most, absf(float(m.horse.look_yaw)))
+	m.autorun = false
+	print("check ride: mounted %s, rode %.0f m, head turned at most %.2f rad while riding straight" % [str(hero.mounted),
+		Vector2(m.x - 151.3, m.z - 40.0).length(), most])
+	get_tree().quit()
+
+
+## The second wind: a brigand fells Wren (who is down to a sliver of health and does not
+## guard). Does the brigand lose interest, does attack get Wren back up with half their
+## health, is the brigand's back turned, and is a second fall the same day the real thing?
+func _down() -> void:
+	const AIs = preload("res://scripts/survival/combat/ai.gd")
+	await _wait(1.0)
+	game.menus.chosen_name = "Wren"
+	game._new_game()
+	await _wait(1.0)
+	var cb = game.combat
+	cb.spawning = false
+	for c in cb.creatures.duplicate():
+		cb.remove(c)
+	game._place_hero(150.0, 40.0, 0.0)
+	game.world.set_time(10.0)
+	await _wait(1.0)
+	var hp: Vector3 = cb.hero_pos()
+	var b = cb.spawn("brigand", hp.x, hp.z + 2.5, PI, "sword")
+	cb.script_input = {}
+	game.hero.vitals.health = 4.0
+	var t := 0.0
+	while t < 20.0 and not cb.downed() and game.mode == "play":
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	print("check down: felled after %.1f s: downed %s, mode %s" % [t, str(cb.downed()), game.mode])
+	await _wait(1.6)
+	await _shot("down_offer")
+	print("check down: lying there 1.6 s: brigand %s, %.1f m off, aggro %s" % [b.state,
+		Vector2(b.x - game.hero.x, b.z - game.hero.z).length(), str(b.aggro)])
+	cb.script_input = {"attack": true}
+	await get_tree().process_frame
+	await get_tree().process_frame
+	cb.script_input = {}
+	var v: Dictionary = game.hero.vitals
+	print("check down: got up: health %.0f/%.0f, second wind left %s, mode %s, brigand %s aware %.2f" % [float(v.health),
+		float(v.health_max), str(cb.second_wind), game.mode, b.state, b.aware])
+	await _wait(1.5)
+	await _shot("down_up")
+	# The same day again: provoke it, stand there with a sliver of health.
+	game.hero.vitals.health = 4.0
+	AIs.provoked(b, cb)
+	t = 0.0
+	while t < 20.0 and game.mode == "play" and not cb.downed():
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	print("check down: felled again after %.1f s: downed %s, mode %s (should be dead)" % [t, str(cb.downed()), game.mode])
+	cb.script_input = null
 	get_tree().quit()
 
 

@@ -19,6 +19,10 @@
 #                                                  (else ev.held.call() is asked, else bare hands)
 #   combat.spawn(kind, x, z, ...) -> creature      put one in the world by hand (tests, events)
 #   combat.lock                                    the locked-on creature or null
+#   combat.downed() -> bool                        felled, deciding whether to get back up:
+#                                                  hold off "You fell" meanwhile
+#   combat.second_wind                             getting up still on offer today (the game
+#                                                  sets it true each morning and on a respawn)
 # Events it calls: ev.on_node_hit(id, tool, power), ev.on_loot(kind, pos), ev.on_hero_died(),
 # ev.on_mount_down(), ev.on_structure_hit(id, amount), ev.structures(), and if present
 # ev.say(who, text), ev.toast(text, kind).
@@ -102,6 +106,21 @@ const HIT_POSTURE := 0.5
 const DEFLECT_HURT := 2.4
 ## Said over the squire when every blow of a string was turned aside.
 const CLEAN_WORDS := ["Every one!", "Not one got through", "Tink, tink, TONK", "Like a metronome", "Read like a book"]
+## ---- getting back up (a second wind, once a day). Felled in a fight, the squire lies there
+## DOWN_WAIT seconds; then for DOWN_TIME seconds attack gets them back up, with RISE_HEALTH
+## of their health and RISE_SAFE seconds in which nothing touches them. Whatever felled them
+## has meanwhile decided the fight is over and turned its back.
+const DOWN_WAIT := 1.3
+const DOWN_TIME := 7.0
+const RISE_HEALTH := 0.5
+const RISE_SAFE := 1.2
+const RISE_LINES := [
+	"You get up. Out of spite, mostly.",
+	"Sir Osric would never have let you hear the end of it.",
+	"Lying down was a tactic. Obviously.",
+	"Somewhere, Pudding sighed. Up you get.",
+	"Not dead. Just resting the eyes.",
+]
 ## An enemy's posture per point of damage dealt to it (times the weapon's poise), and on its guard.
 const HIT_HURT := 0.75
 const GUARD_HURT := 1.0
@@ -180,6 +199,12 @@ class Combat:
 	var _mk := {}              # the counter being dealt: {c, t, hit_t, done}
 	## Who a press of attack would finish right now (broken, or caught unawares), or null.
 	var deathblow_c = null
+	## The second wind: true while getting back up is still on offer today (the game sets it
+	## back each morning and after a respawn).
+	var second_wind := true
+	var _downed_t := -1.0      # lying felled, deciding (-1: not)
+	var _rise_safe := 0.0      # just got back up: untouchable
+	var _since_hurt := 99.0    # since a blow last landed on the squire
 
 	func _init(world_, hero_, cam_, ev_: Dictionary) -> void:
 		world = world_
@@ -202,6 +227,8 @@ class Combat:
 		if _hitstop <= 0.0:
 			_stop_scale = 0.06
 		_spotted_t += dt
+		_since_hurt += dt
+		_rise_safe = maxf(0.0, _rise_safe - dt)
 		var sdt := dt * time_scale()
 		_danger_t -= dt
 		if _danger_t <= 0.0:
@@ -218,6 +245,11 @@ class Combat:
 			_db = {}
 			_mk = {}
 			_set_lock(null)
+		if _downed_t >= 0.0:
+			_update_downed(dt)
+		fx.bars.downed = clampf((_downed_t - DOWN_WAIT) / DOWN_TIME, 0.0, 1.0) if _downed_t >= DOWN_WAIT else -1.0
+		if fx.bars.downed >= 0.0:
+			fx.bars.rise_key = Controls.label("attack")
 		_update_swing(sdt)
 		_update_deathblow(sdt)
 		deathblow_c = _deathblow_target() if hero_alive() and _db.is_empty() and not hero.mounted else null
@@ -1034,7 +1066,7 @@ class Combat:
 			var ok := false
 			if c.broken:
 				ok = absf(M.angle_diff(face, to)) < 1.3 or c == lock
-			elif c.state in ["idle", "wander", "camp", "graze"] and not c.aggro:
+			elif c.state in ["idle", "wander", "camp", "graze", "return"] and not c.aggro:
 				# Unawares: from behind (or anywhere, if it is sat dozing at its camp and has
 				# not half caught on yet).
 				var behind := absf(M.angle_diff(c.yaw, to)) < 1.2
@@ -1187,7 +1219,7 @@ class Combat:
 	func _hit_hero_by(c, atk: Dictionary) -> void:
 		var from: Vector3 = c.pos()
 		var dmg: float = float(atk.dmg) * c.might
-		if hero.invulnerable() or (_rolling() and _roll_t / _roll_len >= ROLL_SAFE[0] and _roll_t / _roll_len <= ROLL_SAFE[1]):
+		if hero.invulnerable() or _rise_safe > 0.0 or (_rolling() and _roll_t / _roll_len >= ROLL_SAFE[0] and _roll_t / _roll_len <= ROLL_SAFE[1]):
 			return
 		var hp := hero_pos()
 		var per := str(atk.get("perilous", ""))
@@ -1294,6 +1326,7 @@ class Combat:
 			hero.mount.vitals.health = maxf(0.0, float(hero.mount.vitals.health) - share)
 			amount -= share
 		hero.vitals.health = maxf(0.0, float(hero.vitals.health) - amount)
+		_since_hurt = 0.0
 		if blocked:
 			return
 		_swing = {}
@@ -1305,13 +1338,72 @@ class Combat:
 		_hitstop = maxf(_hitstop, 0.05)
 		Audio.hurt()
 
+	## Lying felled with the second wind to spend (the game holds off its "You fell" meanwhile).
+	func downed() -> bool:
+		return _downed_t >= 0.0
+
+	func _send_died() -> void:
+		_died_sent = true
+		_set_lock(null)
+		if ev.has("on_hero_died"):
+			ev.on_hero_died.call()
+
+	## Felled, but it need not be the end: they go down (and everything nearby, thinking them
+	## done for, loses interest), and in a moment the offer to get up comes.
+	func _go_down() -> void:
+		_downed_t = 0.0
+		_set_lock(null)
+		_blocking = false
+		_swing = {}
+		_queued = false
+		_db = {}
+		_mk = {}
+		if hero.has_method("die"):
+			hero.die()
+
+	func _update_downed(dt: float) -> void:
+		_downed_t += dt
+		fx.hurt = maxf(fx.hurt, 0.7)
+		if _downed_t >= DOWN_WAIT and _pressed("attack"):
+			_rise()
+		elif _downed_t >= DOWN_WAIT + DOWN_TIME:
+			_downed_t = -1.0
+			_send_died()
+		if script_input != null:
+			_sprev = script_input.duplicate()
+
+	## Back up, with half their health and the second wind spent. Whatever felled them has
+	## turned its back on what it took for a body: it can be crept up on now.
+	func _rise() -> void:
+		_downed_t = -1.0
+		second_wind = false
+		hero.revive(Vector3(hero.x, hero.y, hero.z))
+		var v: Dictionary = hero.vitals
+		v.health = float(v.health_max) * RISE_HEALTH
+		v.posture = 0.0
+		_rise_safe = RISE_SAFE
+		hero.play_action("land_hard")
+		var hp := hero_pos()
+		for c in creatures:
+			if c.alive() and not c.raid and Vector2(c.x - hp.x, c.z - hp.z).length() < 40.0:
+				c.aggro = false
+				c.aware = 0.0
+				c.alarm_t = 0.0
+		fx.word(hp + Vector3(0, 2.1, 0), "Not today")
+		Audio.glory_up()
+		cam.shake(0.2)
+		if ev.has("toast"):
+			ev.toast.call(RISE_LINES[randi() % RISE_LINES.size()], "info")
+
 	func _check_vitals() -> void:
 		if not hero_alive():
-			if not _died_sent:
-				_died_sent = true
-				_set_lock(null)
-				if ev.has("on_hero_died"):
-					ev.on_hero_died.call()
+			# Felled by a blow just now, with the second wind still there: down, not out.
+			# (Hunger, thirst and the like get no second chance.)
+			if _downed_t < 0.0 and not _died_sent:
+				if second_wind and _since_hurt < 0.5:
+					_go_down()
+				else:
+					_send_died()
 		else:
 			_died_sent = false
 		if hero.mount != null:

@@ -361,6 +361,7 @@ class SurvivalMenus extends MenusM.Menus:
 		add_li.call(f1, "Everyone has a [b]posture[/b] bar. Blows fill it; it drains when left alone. Full, it [b]breaks[/b], and they are wide open.")
 		add_li.call(f1, "Press %s [b]just as a blow lands[/b] to [b]deflect[/b] it: no harm to you, and their posture takes it instead. Mashing the key makes the timing harder, not easier." % kb.call("block"))
 		add_li.call(f1, "Holding the guard stops the blow but fills [i]your[/i] posture. Full, your guard breaks and you reel. Holding it also lets your posture settle faster.")
+		add_li.call(f1, "Most things hit in [b]strings[/b] of two to four. Deflect each blow in time, like a drum; the last one of a string throws them badly off balance, and a string you turn [i]all[/i] of nearly breaks them. Watch for the beat that comes late.")
 		add_li.call(f2, "A red mark on a broken enemy means a [b]deathblow[/b]: press %s. Creep up behind something that has not seen you and you can do the same. The bear needs two." % kb.call("attack"))
 		add_li.call(f2, "A [b]red warning[/b] over a head means no guard will stop what comes next. A [b]thrust[/b] or a charge: dodge [i]into[/i] it to stamp it down. A [b]sweep[/b]: jump it. A grab: get out of the way.")
 		add_li.call(f2, "Locked on (%s), %s is a quick step the way you push. Hurt enemies steady slower: wear them down, then break them." % [kb.call("lock_on"), kb.call("dodge")])

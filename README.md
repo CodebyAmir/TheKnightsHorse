@@ -64,7 +64,13 @@ squire included, has a posture bar that fills with blows and drains when left al
 hurt someone is, the slower it drains. When it is full it breaks.
 
 - **Deflect**: raise the guard just as a blow lands. No harm to you, and the attacker's posture
-  takes it. Mashing the key shortens the window.
+  takes it. Mashing the key shortens the window; deflecting in rhythm does not. Everything
+  stops for a breath on a deflect (you too), longest on the last blow of a string.
+- **Strings**: most things attack in strings of two to four blows, each from the other side
+  (a brigand's three cuts, the last held a beat late; a club's bash then the big one or a
+  sweep; the bear's two paws, sometimes a sweep to finish; a wolf's second snap). Each deflect
+  in a row costs the attacker more posture; the last throws it off balance, and a string
+  deflected from first to last nearly always breaks a brigand.
 - **Guard**: holding it stops the blow but fills your own posture. Full, your guard breaks.
 - **Deathblow**: a broken enemy shows a red mark; attack to finish it. Something that has not
   noticed you can be finished the same way from behind. The bear takes two.
@@ -182,6 +188,9 @@ or settings:
   `--set=quality:medium` to compare).
 - `fight`: one of each creature round Wren in the Greenwood; prints what each does, then Wren
   fights.
+- `strings`: two brigands, a wolf and a bear attack while Wren deflects every blow perfectly;
+  prints the longest string each managed and how many blows were turned. Runs with
+  `--headless` too.
 - `title`: a picture of the title screen.
 - `creator`: pictures of the character creator on a few faces and tabs, then the squire at home.
 

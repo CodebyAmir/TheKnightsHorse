@@ -507,7 +507,10 @@ class MainGame extends Node3D:
 			_play_input(dt)
 
 		cam.input(playing)
-		hero.update(dt, float(cam.get("yaw")) if cam.get("yaw") != null else 0.0)
+		# Hit-stop holds the squire as well as what they hit (the camera keeps running, so the
+		# shake plays over the frozen moment).
+		var stop: float = combat.time_scale()
+		hero.update(dt * stop, float(cam.get("yaw")) if cam.get("yaw") != null else 0.0)
 		combat.update(dt)
 		cam.update(dt, hero, playing)
 		var mnt = hero.get("mount")

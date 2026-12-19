@@ -30,6 +30,9 @@ const Models = preload("res://scripts/actors/creature_models.gd")
 ## attacks: the moves it knows (see Attack fields in ai.gd). "perilous" marks the ones that
 ## cannot be blocked or deflected, with a red warning over the head: "thrust" (step into it
 ## to stamp it down), "sweep" (jump it), "grab" (get out of the way).
+## Strings: "then" names the next blow, or weighs a few ({"": 0.4, "slash3": 0.6}; "" ends
+## it there). Moves with max 0 only ever come as part of a string. tele_chain is the tell
+## when a move comes mid-string (quicker than from a standing start).
 const STATS := {
 	"wolf": {
 		"name": "Grey wolf", "hp": 55.0, "poise": 18.0, "posture": 45.0, "lives": 1, "radius": 0.42, "height": 1.05, "size": "small", "mass": 1.0,
@@ -37,7 +40,10 @@ const STATS := {
 		"sight": 24.0, "fov": 150.0, "stagger": 0.9, "loot": "wolf",
 		"attacks": [
 			{"id": "bite", "tele": 0.45, "strike": 0.26, "recover": 0.75, "dmg": 9.0, "reach": 0.9, "arc": 80.0, "lunge": 3.0,
-				"kind": "bite", "power": 0.5, "cd": 1.6, "min": 0.0, "max": 4.2},
+				"kind": "bite", "power": 0.5, "cd": 1.6, "min": 0.0, "max": 4.2, "then": {"": 0.55, "snap": 0.45}},
+			# A second, quicker snap at whatever the first bite missed.
+			{"id": "snap", "tele": 0.3, "strike": 0.22, "recover": 0.8, "dmg": 7.0, "reach": 0.9, "arc": 80.0, "lunge": 1.4,
+				"kind": "bite", "power": 0.4, "cd": 1.8, "min": 0.0, "max": 0.0},
 		],
 	},
 	"boar": {
@@ -48,7 +54,10 @@ const STATS := {
 			{"id": "charge", "tele": 0.9, "strike": 1.6, "recover": 1.1, "dmg": 18.0, "reach": 0.7, "arc": 70.0, "lunge": 0.0,
 				"kind": "blunt", "power": 1.4, "cd": 3.5, "min": 3.5, "max": 15.0, "speed": 10.5, "armour": true, "perilous": "thrust"},
 			{"id": "gore", "tele": 0.4, "strike": 0.25, "recover": 0.6, "dmg": 10.0, "reach": 1.0, "arc": 90.0, "lunge": 0.7,
-				"kind": "blunt", "power": 0.7, "cd": 1.6, "min": 0.0, "max": 2.4},
+				"kind": "blunt", "power": 0.7, "cd": 1.6, "min": 0.0, "max": 2.4, "then": {"": 0.6, "gore2": 0.4}},
+			# The tusks come back up the other way.
+			{"id": "gore2", "tele": 0.32, "strike": 0.25, "recover": 0.8, "dmg": 9.0, "reach": 1.0, "arc": 90.0, "lunge": 0.9,
+				"kind": "blunt", "power": 0.8, "cd": 1.8, "min": 0.0, "max": 0.0},
 		],
 	},
 	"deer": {
@@ -63,7 +72,10 @@ const STATS := {
 		"sight": 18.0, "fov": 140.0, "stagger": 1.4, "loot": "bear",
 		"attacks": [
 			{"id": "swipe", "tele": 0.6, "strike": 0.3, "recover": 0.8, "dmg": 22.0, "reach": 1.5, "arc": 120.0, "lunge": 0.6,
-				"kind": "claw", "power": 1.0, "cd": 2.0, "min": 0.0, "max": 2.9},
+				"kind": "claw", "power": 1.0, "cd": 2.0, "min": 0.0, "max": 2.9, "then": {"": 0.35, "swipe2": 0.65}},
+			# The other paw; and now and then the big low sweep to finish (jump it).
+			{"id": "swipe2", "tele": 0.42, "strike": 0.3, "recover": 0.9, "dmg": 20.0, "reach": 1.5, "arc": 120.0, "lunge": 0.5,
+				"kind": "claw", "power": 1.0, "cd": 2.2, "min": 0.0, "max": 0.0, "then": {"": 0.6, "sweep": 0.4}},
 			{"id": "slam", "tele": 1.1, "strike": 0.25, "recover": 1.4, "dmg": 38.0, "reach": 2.4, "arc": 170.0, "lunge": 0.5,
 				"kind": "crush", "power": 1.8, "cd": 6.0, "min": 0.0, "max": 3.4, "armour": true, "weight": 0.45, "perilous": "grab"},
 			{"id": "sweep", "tele": 0.75, "strike": 0.3, "recover": 1.1, "dmg": 20.0, "reach": 2.0, "arc": 170.0, "lunge": 0.3,
@@ -78,12 +90,21 @@ const STATS := {
 			{"id": "slash", "tele": 0.5, "strike": 0.22, "recover": 0.45, "dmg": 11.0, "reach": 1.45, "arc": 110.0, "lunge": 0.8,
 				"kind": "blade", "power": 0.6, "cd": 1.8, "min": 0.0, "max": 2.6, "then": "slash2", "weapon": "sword"},
 			{"id": "slash2", "tele": 0.3, "strike": 0.22, "recover": 0.6, "dmg": 11.0, "reach": 1.45, "arc": 110.0, "lunge": 0.6,
-				"kind": "blade", "power": 0.7, "cd": 1.8, "min": 0.0, "max": 0.0, "weapon": "sword"},
-			{"id": "overhead", "tele": 0.8, "strike": 0.25, "recover": 0.8, "dmg": 20.0, "reach": 1.6, "arc": 70.0, "lunge": 0.6,
-				"kind": "blunt", "power": 1.2, "cd": 2.2, "min": 0.0, "max": 2.7, "weapon": "club"},
-			{"id": "thrust", "tele": 0.65, "strike": 0.24, "recover": 0.9, "dmg": 16.0, "reach": 2.1, "arc": 40.0, "lunge": 1.6,
+				"kind": "blade", "power": 0.7, "cd": 1.8, "min": 0.0, "max": 0.0, "weapon": "sword",
+				"then": {"": 0.35, "slash3": 0.4, "thrust": 0.25}},
+			# The third cut waits a beat longer than the second: it catches the guard that
+			# was raised on the old rhythm.
+			{"id": "slash3", "tele": 0.46, "strike": 0.26, "recover": 0.95, "dmg": 15.0, "reach": 1.5, "arc": 110.0, "lunge": 0.9,
+				"kind": "blade", "power": 0.9, "cd": 2.2, "min": 0.0, "max": 0.0, "weapon": "sword"},
+			# The club: a quick bash to open, then the big one, the low sweep, or nothing.
+			{"id": "bash", "tele": 0.45, "strike": 0.22, "recover": 0.5, "dmg": 12.0, "reach": 1.5, "arc": 100.0, "lunge": 0.6,
+				"kind": "blunt", "power": 0.7, "cd": 2.0, "min": 0.0, "max": 2.5, "weapon": "club",
+				"then": {"": 0.3, "overhead": 0.45, "sweep": 0.25}},
+			{"id": "overhead", "tele": 0.8, "tele_chain": 0.55, "strike": 0.25, "recover": 0.8, "dmg": 20.0, "reach": 1.6, "arc": 70.0, "lunge": 0.6,
+				"kind": "blunt", "power": 1.2, "cd": 2.2, "min": 0.0, "max": 2.7, "weapon": "club", "weight": 0.7},
+			{"id": "thrust", "tele": 0.65, "tele_chain": 0.58, "strike": 0.24, "recover": 0.9, "dmg": 16.0, "reach": 2.1, "arc": 40.0, "lunge": 1.6,
 				"kind": "blade", "power": 0.8, "cd": 3.0, "min": 1.0, "max": 3.4, "weapon": "sword", "weight": 0.55, "perilous": "thrust"},
-			{"id": "sweep", "tele": 0.7, "strike": 0.28, "recover": 0.9, "dmg": 15.0, "reach": 1.8, "arc": 170.0, "lunge": 0.4,
+			{"id": "sweep", "tele": 0.7, "tele_chain": 0.62, "strike": 0.28, "recover": 0.9, "dmg": 15.0, "reach": 1.8, "arc": 170.0, "lunge": 0.4,
 				"kind": "blunt", "power": 0.9, "cd": 3.2, "min": 0.0, "max": 2.4, "weapon": "club", "weight": 0.55, "perilous": "sweep"},
 		],
 	},
@@ -835,7 +856,8 @@ class Biped:
 ## every tell lasts exactly as long as STATS says, then sped into the blow so it lands in
 ## the first half of the strike. (Biped above stands in if that file does not load.)
 class HeroBiped:
-	const ACT_OF := {"slash": "attack_1", "slash2": "attack_2", "overhead": "heavy", "thrust": "thrust", "sweep": "sweep"}
+	const ACT_OF := {"slash": "attack_1", "slash2": "attack_2", "slash3": "attack_3", "bash": "attack_1",
+		"overhead": "heavy", "thrust": "thrust", "sweep": "sweep"}
 	## Fraction of the action left between the end of the tell and the blow landing.
 	const LEAD := 0.1
 	var S  # the body script
@@ -963,6 +985,11 @@ class Creature:
 	var act_dur := 1.0
 	var attack: Dictionary = {}
 	var hit_done := false
+	## The string it is in: the blow it has decided comes next ("" = this one is the last),
+	## how many blows in it has gone, and how many of them the squire has deflected.
+	var combo_next := ""
+	var combo_i := 0
+	var combo_deflects := 0
 	var cooldown := 0.0
 	var anchor := Vector3.ZERO
 	var goal := Vector3.ZERO

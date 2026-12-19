@@ -17,8 +17,13 @@
 #   the body), arc (degrees), lunge (metres moved during the strike), kind ("bite" |
 #   "blunt" | "claw" | "blade" | "crush": crush cannot be blocked), power (knockback),
 #   cd (cooldown), min/max (distance it is used at), speed (the boar's charge),
-#   armour (cannot be staggered out of it), then (the next blow of a combo), weapon,
-#   perilous ("thrust" | "sweep" | "grab": no guard stops it; a red warning shows).
+#   armour (cannot be staggered out of it), then (the next blow of a string: a name, or a few
+#   weighed, {"": 0.4, "slash3": 0.6}, where "" ends it), tele_chain (the tell when it comes
+#   mid-string), weapon, perilous ("thrust" | "sweep" | "grab": no guard stops it; a red
+#   warning shows).
+#
+# Strings: a blow can run straight into the next, two to four in a row, each from the other
+# side. Deflect every one in rhythm and the last throws the attacker badly off balance.
 #
 # Posture: every creature has a bar that fills as it takes blows and has its own blows
 # deflected. It drains again by itself (slower the more hurt it is, faster behind a guard).
@@ -363,6 +368,7 @@ static func _start_attack(c, cb, atk: Dictionary) -> void:
 	c.attack = atk
 	c.hit_done = false
 	c.blocking = false
+	_begin_string(c, atk)
 	_go(c, "attack")
 	var tell := "rear" if atk.id == "slam" else "windup"
 	c.set_act(tell, atk.tele)
@@ -400,16 +406,20 @@ static func _attack(c, cb, dt: float) -> Vector3:
 			if not c.hit_done:
 				cb.creature_strike(c, atk)
 			if c.act_t >= c.act_dur or (atk.id == "charge" and c.hit_done and c.act_t > 0.25):
-				var then: String = atk.get("then", "")
-				if then != "" and c.alive():
-					var nxt := _attack_by_id(c, then)
-					if not nxt.is_empty():
-						c.attack = nxt
-						c.hit_done = false
-						c.set_act("windup", nxt.tele)
-						c.drive.move = nxt.id
-						cb.telegraph(c, nxt)
-						return Vector3(0, yaw, 0)
+				var nxt := _attack_by_id(c, c.combo_next) if c.combo_next != "" and c.alive() else {}
+				# Only carry the string on while the squire is still within a step of it.
+				if not nxt.is_empty() and cb.target_dist(c) <= float(nxt.reach) + float(nxt.lunge) + 2.0:
+					c.attack = nxt
+					c.hit_done = false
+					c.combo_i += 1
+					c.combo_next = _pick_then(c, nxt)
+					c.set_act("windup", float(nxt.get("tele_chain", nxt.tele)))
+					c.drive.move = nxt.id
+					# The other hand, the other paw: each blow comes from the other side.
+					c.drive.side = -c.drive.side
+					cb.telegraph(c, nxt)
+					return Vector3(0, yaw, 0)
+				c.combo_next = ""
 				c.set_act("recover", atk.recover)
 			return Vector3(spd, yaw, 0)
 		"recover":
@@ -427,10 +437,44 @@ static func _attack_by_id(c, id: String) -> Dictionary:
 	return {}
 
 
+## A new string starts with this blow: nothing deflected yet, and the next blow decided now
+## (so a deflect can tell whether it turned the last one).
+static func _begin_string(c, atk: Dictionary) -> void:
+	c.combo_i = 0
+	c.combo_deflects = 0
+	c.combo_next = _pick_then(c, atk)
+
+
+## The blow that follows this one: "then" is a name, or a few weighed ({"": 0.4, "x": 0.6});
+## "" (or one it cannot do with what it holds) ends the string.
+static func _pick_then(c, atk: Dictionary) -> String:
+	var then = atk.get("then", "")
+	var id := ""
+	if then is String:
+		id = then
+	elif then is Dictionary and not then.is_empty():
+		var total := 0.0
+		for k in then:
+			total += float(then[k])
+		var pick := randf() * total
+		for k in then:
+			pick -= float(then[k])
+			if pick <= 0.0:
+				id = str(k)
+				break
+	if id == "":
+		return ""
+	var nxt := _attack_by_id(c, id)
+	if nxt.is_empty() or (nxt.has("weapon") and nxt.weapon != c.weapon()):
+		return ""
+	return id
+
+
 static func _end_attack(c, cb) -> void:
 	c.cooldown = float(c.attack.get("cd", 1.5)) * (0.75 + randf() * 0.5)
 	c.act = ""
 	c.attack = {}
+	c.combo_next = ""
 	cb.drop_token(c)
 	if c.state == "attack":
 		_go(c, "siege" if c.raid and c.target is Dictionary else "fight")
@@ -454,6 +498,7 @@ static func counter(c, cb) -> void:
 	c.attack = first
 	c.hit_done = false
 	c.blocking = false
+	_begin_string(c, first)
 	_go(c, "attack")
 	c.set_act("windup", float(first.tele) * 0.5)
 	c.drive.side = 1.0 if randf() < 0.5 else -1.0
@@ -465,6 +510,7 @@ static func counter(c, cb) -> void:
 static func interrupt(c, cb) -> void:
 	if c.state == "attack":
 		c.attack = {}
+		c.combo_next = ""
 		cb.drop_token(c)
 		c.cooldown = 1.2
 		_go(c, "siege" if c.raid and c.target is Dictionary else "fight")

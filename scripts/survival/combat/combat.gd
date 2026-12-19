@@ -97,8 +97,11 @@ const BLOCK_POSTURE := 1.3
 const SHIELD_POSTURE := 0.85
 const DEFLECT_POSTURE := 0.3
 const HIT_POSTURE := 0.5
-## The attacker's posture per point of its own damage deflected (the last blow of a combo more).
+## The attacker's posture per point of its own damage deflected (the last blow of a string
+## more, and more again for each deflect in a row).
 const DEFLECT_HURT := 2.4
+## Said over the squire when every blow of a string was turned aside.
+const CLEAN_WORDS := ["Every one!", "Not one got through", "Tink, tink, TONK", "Like a metronome", "Read like a book"]
 ## An enemy's posture per point of damage dealt to it (times the weapon's poise), and on its guard.
 const HIT_HURT := 0.75
 const GUARD_HURT := 1.0
@@ -156,6 +159,7 @@ class Combat:
 	var _roll_t := -1.0
 	var _roll_len := 0.66
 	var _hitstop := 0.0
+	var _stop_scale := 0.06
 	var _died_sent := false
 	var _mount_down_sent := false
 	var _flick_t := 0.0
@@ -194,6 +198,8 @@ class Combat:
 		if paused:
 			return
 		_hitstop = maxf(0.0, _hitstop - dt)
+		if _hitstop <= 0.0:
+			_stop_scale = 0.06
 		var sdt := dt * time_scale()
 		_danger_t -= dt
 		if _danger_t <= 0.0:
@@ -201,7 +207,8 @@ class Combat:
 			_danger = float(world.region_at(hero.x, hero.z).get("danger", 0.0))
 		max_attackers = 2 if (_danger > 0.6 or spawner.raid_on) else 1
 		if hero_alive():
-			_hero_input(dt)
+			# The squire's own clocks stop with the world (the hero is frozen too, see time_scale).
+			_hero_input(sdt)
 			_hero_posture_tick(dt)
 		else:
 			_blocking = false
@@ -225,9 +232,10 @@ class Combat:
 		fx.update(dt, creatures, lock, hero)
 		_check_vitals()
 
-	## Below 1 for an instant after a solid hit: the world holds its breath.
+	## Below 1 for an instant after a solid hit: the world holds its breath. The game gives the
+	## squire (and so Pudding) this share of each frame too, so both sides of a clang freeze.
 	func time_scale() -> float:
-		return 0.06 if _hitstop > 0.0 else 1.0
+		return _stop_scale if _hitstop > 0.0 else 1.0
 
 	func set_held(info: Dictionary) -> void:
 		_held = info
@@ -1192,22 +1200,41 @@ class Combat:
 			cam.shake(0.45)
 
 	## Deflected: the blow glances off the guard, and the attacker pays for it in posture.
+	## Each deflect in a row in one string costs it more; turn every blow of a string of two or
+	## more and the last one throws it right off balance.
 	func _deflect(c, atk: Dictionary, dmg: float, at: Vector3) -> void:
 		_hero_posture(dmg * DEFLECT_POSTURE)
-		var last: bool = str(atk.get("then", "")) == ""
-		fx.impact(at, "deflect", 2.0)
-		Audio.deflect()
-		cam.shake(0.14)
-		_hitstop = maxf(_hitstop, 0.075)
+		c.combo_deflects += 1
+		var streak: int = c.combo_deflects
+		var last: bool = c.combo_next == ""
+		var clean: bool = last and c.combo_i >= 1 and streak == c.combo_i + 1
+		# Steel on steel: everything stops for a breath. The clang climbs a little with each
+		# one in a row, and the world holds longest on the last.
+		fx.impact(at, "deflect", 2.6 if last else 2.0)
+		Audio.deflect(minf(1.0 + 0.06 * float(streak - 1), 1.24) * (0.88 if clean else 1.0), 1.15 if clean else 1.0)
+		cam.shake(0.22 if clean else (0.17 if last else 0.12))
+		if cam.has_method("punch"):
+			cam.punch(1.0 if clean else (0.7 if last else 0.45))
+		_freeze(0.17 if clean else (0.12 if last else 0.085), 0.02 if last else 0.03)
 		hero.play_action("deflect")
 		_block_anim = "deflect"
 		_deflect_anim = 0.0
-		_add_posture(c, dmg * DEFLECT_HURT * (1.4 if last else 1.0))
+		# Deflecting in rhythm is not mashing: the next raise gets the full window again.
+		_guard_up_t = SPAM_GAP
+		var hurt := DEFLECT_HURT * (1.0 + 0.25 * float(streak - 1)) * (1.4 if last else 1.0) * (1.25 if clean else 1.0)
+		_add_posture(c, dmg * hurt)
+		if clean:
+			fx.word(at + Vector3(0, 0.7, 0), CLEAN_WORDS[randi() % CLEAN_WORDS.size()])
 		if not c.broken and last:
-			# The last blow of its combo turned aside: it is thrown off for a moment.
+			# The last blow of its string turned aside: it is thrown off for a moment.
 			if c.state == "attack":
 				AI.interrupt(c, self)
-			c.set_act("stagger", 0.6)
+			c.set_act("stagger", 0.95 if clean else 0.6)
+
+	## Hold the world still for `t` seconds, running at `scale` of its speed meanwhile.
+	func _freeze(t: float, scale := 0.06) -> void:
+		_stop_scale = scale if _hitstop <= 0.0 else minf(_stop_scale, scale)
+		_hitstop = maxf(_hitstop, t)
 
 	## Fill the squire's posture. Returns false if that broke the guard (they reel).
 	func _hero_posture(amount: float) -> bool:

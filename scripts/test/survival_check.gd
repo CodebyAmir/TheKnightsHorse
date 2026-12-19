@@ -5,6 +5,7 @@
 #   look    a new game, then a picture from each region (and one at night at home)
 #   spot    pictures all round one place: --at=x,z (and --hour=h)
 #   creator the character creator: a few presets and tabs, then Begin and the squire at home
+#   strings enemy attack strings against a perfect guard (prints, no pictures needed)
 extends Node
 
 var game
@@ -30,6 +31,8 @@ func _ready() -> void:
 			_fps()
 		"fight":
 			_fight()
+		"strings":
+			_strings()
 		"creator":
 			_creator()
 		"title":
@@ -172,6 +175,59 @@ func _fight() -> void:
 			await _shot("fight_1")
 	_report("after Wren's blows")
 	await _shot("fight_2")
+	get_tree().quit()
+
+
+## Attack strings and deflects: a sword brigand, a club brigand, a wolf and a bear come at
+## Wren one at a time, and Wren raises the guard just before every blow lands (a perfect
+## player). Prints the longest string each managed and how many blows were turned aside.
+func _strings() -> void:
+	await _wait(1.0)
+	game.menus.chosen_name = "Wren"
+	game._new_game()
+	await _wait(1.0)
+	var cb = game.combat
+	cb.spawning = false
+	for c in cb.creatures.duplicate():
+		cb.remove(c)
+	game._place_hero(150.0, 40.0, 0.0)
+	game.world.set_time(10.0)
+	await _wait(1.0)
+	var hp: Vector3 = cb.hero_pos()
+	var put := [["brigand", 0.0, 4.0, "sword"], ["brigand", 1.5, 5.0, "club"], ["wolf", -1.5, 6.0, ""], ["bear", 3.0, 7.0, ""]]
+	var best := {}
+	for e: Array in put:
+		var a: float = e[1]
+		var c = cb.spawn(str(e[0]), hp.x + sin(a) * float(e[2]), hp.z + cos(a) * float(e[2]), INF, str(e[3]))
+		best[c] = [0, 0, 0, 0]  # longest string, deflects in this string, all deflects, most in one
+	var t := 0.0
+	while t < 22.0:
+		var guard := false
+		for c in cb.creatures:
+			if best.has(c):
+				if c.combo_deflects > best[c][1]:
+					best[c][2] += 1
+				best[c][1] = c.combo_deflects
+				best[c][3] = maxi(best[c][3], c.combo_deflects)
+			if c.state != "attack" or c.attack.is_empty():
+				continue
+			# Raise it as the blow is about to reach (as a player would watch the blade).
+			var gap: float = Vector2(c.x - game.hero.x, c.z - game.hero.z).length() - c.radius - cb.hero_radius()
+			var near: bool = gap <= float(c.attack.reach) + 0.35
+			var late: bool = c.act == "windup" and c.act_dur - c.act_t < 0.08 and near
+			if (late or (c.act == "strike" and not c.hit_done and near)) and not c.attack.has("perilous"):
+				guard = true
+				game.hero.yaw = atan2(c.x - game.hero.x, c.z - game.hero.z)
+			if best.has(c):
+				best[c][0] = maxi(best[c][0], c.combo_i + 1)
+		cb.script_input = {"block": guard}
+		game.hero.vitals.health = float(game.hero.vitals.get("health_max", 100.0))
+		await get_tree().process_frame
+		t += get_process_delta_time()
+	cb.script_input = {}
+	for c in best:
+		print("check strings: %-7s %-5s  longest string %d  deflected %d (most in one string %d)  posture %.0f/%.0f  broken %s" % [c.kind,
+			c.weapon(), best[c][0], best[c][2], best[c][3], float(c.posture), float(c.posture_max), str(c.broken)])
 	get_tree().quit()
 
 

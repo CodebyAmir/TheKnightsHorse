@@ -208,9 +208,9 @@ func clank(power := 1.0) -> void:
 	_play("clank_%d" % (randi() % 4), clampf(power, 0.15, 1.5), _vary(0.05))
 
 
-## Steel turned aside by steel (a deflect).
-func deflect() -> void:
-	_play("deflect_%d" % (randi() % 3), 1.0, _vary(0.03))
+## Steel turned aside by steel (a deflect). Pitch climbs with each one in a row.
+func deflect(pitch := 1.0, gain := 1.0) -> void:
+	_play("deflect_%d" % (randi() % 3), gain, pitch * _vary(0.03))
 
 
 ## The red warning: something is coming that no guard will stop.

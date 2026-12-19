@@ -56,6 +56,7 @@ class Cam:
 	## null, or something with x, y, z to keep in view (COMBAT sets it).
 	var lock_target = null
 	var _lock_w := 0.0
+	var _punch := 0.0
 	var _look_idle := 9.0
 	var _ride := 0.0
 
@@ -66,6 +67,10 @@ class Cam:
 	## A jolt (0..1).
 	func shake(amount: float) -> void:
 		trauma = minf(1.0, trauma + amount)
+
+	## A quick push in (0..1) that springs straight back out: the clang of a deflect.
+	func punch(amount: float) -> void:
+		_punch = maxf(_punch, clampf(amount, 0.0, 1.0))
 
 	## Straight behind the hero (after teleports, respawns).
 	func snap_behind(hero) -> void:
@@ -223,6 +228,9 @@ class Cam:
 		if not v.get("reduce_motion", false):
 			kick = M.clamp01((speed - 8.0) / 5.5) * 5.0 if hero.mounted else M.clamp01((speed - 5.0) / 2.0) * 2.5
 		fov_kick = M.damp(fov_kick, kick if playing else 0.0, 3, dt)
+		_punch = maxf(0.0, _punch - dt * 6.0)
 		var fov: float = float(v.get("fov", 70.0)) + fov_kick
+		if not v.get("reduce_motion", false) and _punch > 0.0:
+			fov -= _punch * _punch * 4.0
 		if absf(cam.fov - fov) > 0.01:
 			cam.fov = fov
